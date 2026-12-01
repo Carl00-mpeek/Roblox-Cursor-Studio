@@ -13,7 +13,7 @@ RBX Cursor Studio bağımsız, topluluk yapımı bir araçtır — **Roblox Corp
 
 ---
 
-**Güncel sürüm: 6.0.0**
+**Güncel sürüm: 6.1.0**
 
 ## 🎬 Tanıtım videosu
 
@@ -22,9 +22,16 @@ RBX Cursor Studio bağımsız, topluluk yapımı bir araçtır — **Roblox Corp
 
 ---
 
+## 🆕 6.1.0 ile gelenler
+
+- **Rust ile yeniden yazıldı** — tek, bağımsız ~8 MB'lık exe; **artık .NET Framework gerekmiyor**, Windows 10/11'de başka bir şey kurmana gerek yok
+- Aynı özellikler, aynı görünüm: paketler, animasyonlu imleçler, düzenleyici, iz, tıklama sesi, Discord durumu, kısayollar ve tepsi eskisi gibi çalışır
+- Paketlerin, geçmişin ve ayarların otomatik taşınır; Setup ile güncellemede kısayollar, dosya ilişkilendirmesi ve başlangıç ayarı korunur
+- Yüksek DPI ekranlarda daha keskin görüntü (monitör başına DPI farkındalığı)
+
 ## 🆕 6.0.0 ile gelenler
 
-- **Yerel Windows uygulaması olarak baştan yazıldı** (Rust), Electron yerine — tek süreç, çalışma zamanı gerektirmeyen tek ~8 MB'lık exe, çok daha düşük RAM ve işlemci kullanımı
+- **Yerel Windows uygulaması olarak baştan yazıldı** (.NET Framework 4.8 / WPF), Electron yerine — tek süreç, tek ~3 MB'lık exe, çok daha düşük RAM ve işlemci kullanımı
 - **Artık Node.js, npm veya C++ derleyicisi gerekmiyor** — animasyonlu imleç, tıklama sesi ve Discord durumu uygulamanın içinde
 - Roblox algılama artık 5 saniyede bir PowerShell başlatmıyor; imleç izi yalnızca kapladığı küçük alanı yeniden çiziyor
 - Klasik (alfa kanalsız) `.ani` imleçler artık doğru görünüyor; animasyon açıkken animasyonlu paket uygulanınca oluşan donma düzeltildi
@@ -104,6 +111,7 @@ Küçük bir Setup kurulumu ya da tek bir ~8 MB'lık taşınabilir exe. Rust ile
 - **Taşınabilir** — `RBX Cursor Studio Portable <sürüm>.exe`: indir ve çalıştır, kurulum yok  
 - Windows 10/11 gerekir — başka bir şey kurmana gerek yok (.NET ya da başka bir çalışma zamanı yok)  
 - Eski sürümdeki paketlerin, geçmişin ve ayarların otomatik olarak kullanılır  
+- Her Release'te dosyaların SHA-256 özetleri yer alır (notlarda ve `SHA256SUMS.txt` içinde); uygulama içi güncelleyici güncellemeyi çalıştırmadan önce bunu doğrular  
 
 > En güncel sürümü her zaman [Releases](../../releases) sayfasından al — yalnızca bu depodan indir.
 

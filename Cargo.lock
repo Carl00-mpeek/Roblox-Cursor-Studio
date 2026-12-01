@@ -1618,7 +1618,7 @@ checksum = "20675572f6f24e9e76ef639bc5552774ed45f1c30e2951e1e99c59888861c539"
 
 [[package]]
 name = "rbxcs-app"
-version = "6.0.0"
+version = "6.1.0"
 dependencies = [
  "chrono",
  "eframe",
@@ -1634,7 +1634,7 @@ dependencies = [
 
 [[package]]
 name = "rbxcs-core"
-version = "6.0.0"
+version = "6.1.0"
 dependencies = [
  "chrono",
  "fastrand",
@@ -1647,7 +1647,7 @@ dependencies = [
 
 [[package]]
 name = "rbxcs-native"
-version = "6.0.0"
+version = "6.1.0"
 dependencies = [
  "png",
  "rbxcs-core",

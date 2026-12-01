@@ -79,7 +79,7 @@ Releases are built by GitHub Actions (`.github/workflows/build.yml`) on a Window
 
 1. Set `version` under `[workspace.package]` in the root `Cargo.toml` (e.g. `6.1.0`) and run `cargo build` once so `Cargo.lock` is updated
 2. Push a matching tag: `git tag v6.1.0 && git push origin v6.1.0`
-3. The workflow builds both files and attaches them to a GitHub Release
+3. The workflow builds both files and attaches them to a GitHub Release, together with `SHA256SUMS.txt`; the SHA-256 checksums are also written into the release notes (the in-app updater verifies them)
 
 The tag must start with `v` + the `Cargo.toml` version. A suffix such as `_hotfix` or `-beta.1` is fine (`v6.1.0_hotfix`); a different version number (`v6.1.1` while `Cargo.toml` says `6.1.0`) makes the workflow fail on purpose.
 

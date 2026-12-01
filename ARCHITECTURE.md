@@ -2,8 +2,8 @@
 
 Uygulama Rust ile yazılmış yerel (native) bir Windows programıdır. Arayüz [egui](https://github.com/emilk/egui)
 (eframe + OpenGL) ile çizilir; animasyonlu imleç, imleç izi, tepsi simgesi ve global kısayollar doğrudan
-Win32 API'leriyle çalışır. 5.0.0'a kadar Electron, 6.0.0'ın ilk sürümlerinde .NET Framework 4.8 / WPF
-kullanılıyordu; Rust sürümü bu C# sürümünün birebir karşılığıdır (aynı veri, aynı paket biçimi, aynı arayüz).
+Win32 API'leriyle çalışır. 5.0.0'a kadar Electron, 6.0.0'da .NET Framework 4.8 / WPF
+kullanılıyordu; 6.1.0 ile gelen Rust sürümü bu C# sürümünün birebir karşılığıdır (aynı veri, aynı paket biçimi, aynı arayüz).
 
 ## Neden?
 

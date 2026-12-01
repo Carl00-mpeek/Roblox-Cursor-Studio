@@ -1,6 +1,7 @@
 name: Derle ve yayınla
 # Windows sunucusunda Rust uygulamasını derler, testleri çalıştırır; taşınabilir exe ve Setup (kurulum) üretir.
-#  1) "v" ile başlayan bir tag push'layınca (örn. v6.1.0) iki exe de bir GitHub Release'e eklenir.
+#  1) "v" ile başlayan bir tag push'layınca (örn. v6.1.0) Setup, Portable ve SHA256SUMS.txt bir GitHub
+#     Release'e eklenir; SHA-256 özetleri sürüm notlarına da tablo olarak yazılır.
 #     Tag, kök Cargo.toml içindeki [workspace.package] version ile başlamalı (v6.1.0 <-> 6.1.0);
 #     sonuna _hotfix, -beta gibi ek gelebilir.
 #     Örnek:  git tag v6.1.0 && git push origin v6.1.0
@@ -82,14 +83,53 @@ jobs:
           & $iscc /Qp "/DMyAppVersion=${{ steps.ver.outputs.version }}" "/DSourceExe=..\target\release\rbx-cursor-studio.exe" installer/setup.iss
           if ($LASTEXITCODE -ne 0) { throw 'Setup derlenemedi' }
           Copy-Item "installer/Output/RBX Cursor Studio Setup ${{ steps.ver.outputs.version }}.exe" out/
+      - name: SHA-256 özetleri
+        shell: pwsh
+        run: |
+          # sha256sum biçimi: "<özet>  <dosya adı>" — `sha256sum -c SHA256SUMS.txt` ile de doğrulanabilir.
+          $lines = foreach ($f in Get-ChildItem out -Filter *.exe | Sort-Object Name) {
+            $h = (Get-FileHash $f.FullName -Algorithm SHA256).Hash.ToLower()
+            Write-Host "SHA-256  $h  $($f.Name)"
+            "$h  $($f.Name)"
+          }
+          if (@($lines).Count -ne 2) { throw 'Setup ve Portable exe bekleniyordu' }
+          $lines | Set-Content out/SHA256SUMS.txt -Encoding utf8
       - name: Artifact olarak yükle
         uses: actions/upload-artifact@v4
         with:
           name: RBX-Cursor-Studio-${{ steps.ver.outputs.version }}
-          path: out/*.exe
+          path: out/*
       - name: GitHub Release'e ekle
         if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
-        with:
-          files: out/*.exe
-          generate_release_notes: true
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Setup + Portable + SHA256SUMS.txt yüklenir; özetler notlara da tablo olarak yazılır.
+          # Uygulamanın güncelleme denetleyicisi önce GitHub'ın digest alanını, yoksa bu tabloyu kullanır.
+          $tag = $env:GITHUB_REF_NAME
+          $files = @(Get-ChildItem out -File | ForEach-Object { $_.FullName })
+          $rows = Get-Content out/SHA256SUMS.txt | ForEach-Object {
+            $h, $n = $_ -split '  ', 2
+            "| ``$n`` | ``$h`` |"
+          }
+          $sha = (@('<!-- sha256 -->', '### SHA-256', '', '| Dosya / File | SHA-256 |', '|---|---|') + $rows + '<!-- /sha256 -->') -join "`n"
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -eq 0) {
+            # Release zaten varsa (iş yeniden çalıştırıldı): dosyaları değiştir, özet tablosunu yenile.
+            gh release upload $tag $files --clobber
+            if ($LASTEXITCODE -ne 0) { throw 'Dosyalar yüklenemedi' }
+            $body = (gh release view $tag --json body --jq .body) -join "`n"
+            if ($body -match '<!-- sha256 -->') {
+              $body = [regex]::Replace($body, '(?s)<!-- sha256 -->.*?<!-- /sha256 -->', { $sha })
+            } else {
+              $body = $body.TrimEnd() + "`n`n" + $sha
+            }
+            $body | Set-Content notes.md -Encoding utf8
+            gh release edit $tag --notes-file notes.md
+          } else {
+            $head = "**Setup**: kurulum, güncellemeleri kendisi yükler / installer · **Portable**: kurulumsuz tek exe / no install needed"
+            "$head`n`n$sha" | Set-Content notes.md -Encoding utf8
+            gh release create $tag $files --title "RBX Cursor Studio $tag" --notes-file notes.md --generate-notes
+          }
+          if ($LASTEXITCODE -ne 0) { throw 'Release oluşturulamadı / güncellenemedi' }

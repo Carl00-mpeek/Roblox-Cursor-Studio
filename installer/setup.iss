@@ -7,7 +7,7 @@
 ;
 ; Derleme (sürüm ve exe yolu dışarıdan verilir):
 ;   cargo build --release -p rbxcs-app
-;   iscc /DMyAppVersion=6.0.0 /DSourceExe=..\target\release\rbx-cursor-studio.exe installer\setup.iss
+;   iscc /DMyAppVersion=6.1.0/DSourceExe=..\target\release\rbx-cursor-studio.exe installer\setup.iss
 ; Çıktı: installer\Output\RBX Cursor Studio Setup <sürüm>.exe
 ; (Ad, uygulamanın güncelleme denetleyicisinin aradığı biçimdedir.)
 ;

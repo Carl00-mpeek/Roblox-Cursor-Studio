@@ -13,7 +13,7 @@ RBX Cursor Studio is an independent, community-made tool — **not affiliated wi
 
 ---
 
-**Current version: 6.0.0**
+**Current version: 6.1.0**
 
 ## 🎬 Demo video
 
@@ -22,9 +22,16 @@ RBX Cursor Studio is an independent, community-made tool — **not affiliated wi
 
 ---
 
+## 🆕 What's New in 6.1.0
+
+- **Rewritten in Rust** — a single self-contained ~8 MB exe; **.NET Framework is no longer needed**, nothing else to install on Windows 10/11
+- Same features, same look: packs, animated cursors, editor, trail, click sound, Discord presence, hotkeys and tray all work as before
+- Your packs, history and settings carry over automatically; updating via Setup keeps your shortcuts, file association and startup setting
+- Sharper on high-DPI screens (per-monitor DPI awareness)
+
 ## 🆕 What's New in 6.0.0
 
-- **Rewritten from scratch as a native Windows app** (Rust) instead of Electron — one process, a single self-contained ~8 MB exe with no runtime to install, far lower RAM and CPU use
+- **Rewritten from scratch as a native Windows app** (.NET Framework 4.8 / WPF) instead of Electron — one process, a single ~3 MB exe, far lower RAM and CPU use
 - **No more Node.js, npm or C++ compiler** — animated cursors, click sound and Discord presence are built in
 - Roblox detection no longer launches PowerShell every 5 seconds; the cursor trail only redraws the small area it covers
 - Classic (non-alpha) `.ani` cursors now render correctly; fixed a freeze when applying an animated pack with the animation turned on
@@ -99,6 +106,7 @@ A small Setup installer or a single ~8 MB portable exe. Native Windows app writt
 - **Portable** — `RBX Cursor Studio Portable <version>.exe`: just download and run, no install needed  
 - Requires Windows 10/11 — nothing else to install (no .NET or other runtime)  
 - Your packs, history and settings from older versions are picked up automatically  
+- Every release lists the SHA-256 checksum of each file (in the notes and `SHA256SUMS.txt`); the built-in updater checks it before running an update  
 
 > Always grab the latest build from the [Releases](../../releases) page — only download from this repository.
 

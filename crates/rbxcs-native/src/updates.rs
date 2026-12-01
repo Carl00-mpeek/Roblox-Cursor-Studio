@@ -1,6 +1,7 @@
 //! C# `Services/Updates.cs` karşılığı: güncelleme kontrolü (GitHub Releases API) ve doğrulanmış
 //! indirme. İndirilen dosya yalnızca resmi GitHub Release asset adresinden gelir; boyutu ve
-//! GitHub'ın verdiği SHA-256 özeti doğrulanmadan asla çalıştırılmaz.
+//! SHA-256 özeti (GitHub'ın `digest` alanı ya da CI'ın sürüm notlarına yazdığı satır)
+//! doğrulanmadan asla çalıştırılmaz.
 
 use std::fs::File;
 use std::io::Write;
@@ -42,7 +43,7 @@ pub struct ReleaseInfo {
     pub portable_asset: Option<ReleaseAsset>,
 }
 
-/// Uygulama sürümü ("6.0.0"); C#'taki derleme sürümünün Major.Minor.Build kısmı.
+/// Uygulama sürümü ("6.1.0"); C#'taki derleme sürümünün Major.Minor.Build kısmı.
 pub fn current_version() -> &'static str {
     env!("CARGO_PKG_VERSION")
 }
@@ -83,17 +84,33 @@ fn matches_asset(name: &str, prefixes: &[&str]) -> bool {
     check(&n) || n.strip_prefix("rbx cursor studio ").is_some_and(check)
 }
 
-fn pick_asset(assets: Option<&Vec<Value>>, prefixes: &[&str]) -> Option<ReleaseAsset> {
+fn is_sha256_hex(s: &str) -> bool {
+    s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+/// Sürüm notlarındaki SHA-256 satırı (CI yazar): dosya türünü (setup/portable) içeren ve
+/// 64 haneli onaltılık bir özet taşıyan ilk satır. GitHub'ın `digest` alanı yoksa yedek olarak kullanılır.
+fn sha_from_notes(body: &str, prefixes: &[&str]) -> Option<String> {
+    body.lines().find_map(|line| {
+        let low = line.to_lowercase();
+        if !prefixes.iter().any(|p| low.contains(p)) {
+            return None;
+        }
+        low.split(|c: char| !c.is_ascii_hexdigit()).find(|t| is_sha256_hex(t)).map(str::to_string)
+    })
+}
+
+fn pick_asset(assets: Option<&Vec<Value>>, body: &str, prefixes: &[&str]) -> Option<ReleaseAsset> {
     let found = assets?.iter().filter_map(Value::as_object).find(|a| matches_asset(a.str_or("name", ""), prefixes))?;
     let url = found.get("browser_download_url")?.as_str()?.to_string();
     let digest = found.str_or("digest", "");
     let sha = if digest.len() >= 7 && digest[..7].eq_ignore_ascii_case("sha256:") { digest[7..].to_lowercase() } else { String::new() };
-    let valid = sha.len() == 64 && sha.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
+    let sha = if is_sha256_hex(&sha) { Some(sha) } else { sha_from_notes(body, prefixes) };
     Some(ReleaseAsset {
         name: found.str_or("name", "").to_string(),
         url,
         size: found.num_or("size", 0.0) as i64,
-        sha256: valid.then_some(sha),
+        sha256: sha,
     })
 }
 
@@ -110,8 +127,8 @@ pub fn parse_release(release: &JObj, local_version: &str) -> ReleaseInfo {
     ReleaseInfo {
         available: is_newer(&remote, local_version),
         url: Some(release.str_or("html_url", "").to_string()),
-        setup_asset: pick_asset(assets, &["setup", "kurulum"]),
-        portable_asset: pick_asset(assets, &["portable"]),
+        setup_asset: pick_asset(assets, body, &["setup", "kurulum"]),
+        portable_asset: pick_asset(assets, body, &["portable"]),
         notes: String::from_utf16_lossy(&units),
         version: Some(remote),
     }
@@ -188,7 +205,7 @@ pub fn download_and_install(mut progress: impl FnMut(i32)) -> Result<PathBuf> {
     };
     let Some(expected_sha) = asset.sha256.clone() else {
         return Err(Error::new(
-            "GitHub Release asset için SHA-256 digest bulunamadı. Güvenlik nedeniyle dosya çalıştırılmadı.",
+            "GitHub Release dosyası için SHA-256 özeti bulunamadı. Güvenlik nedeniyle dosya çalıştırılmadı.",
         ));
     };
     if !is_expected_asset_url(&asset.url) {
@@ -354,6 +371,18 @@ mod tests {
         assert!(is_expected_asset_url(&s.url));
         let p = r.portable_asset.unwrap();
         assert_eq!(p.sha256, None);
+        // digest yoksa notlardaki SHA-256 satırı kullanılır
+        let b = "b".repeat(64);
+        let json2 = format!(
+            r#"{{"tag_name":"v6.1.0","body":"| File | SHA-256 |\n| `RBX Cursor Studio Setup 6.1.0.exe` | `{s}` |\n| `RBX Cursor Studio Portable 6.1.0.exe` | `{b}` |","assets":[
+                {{"name":"RBX.Cursor.Studio.Setup.6.1.0.exe","browser_download_url":"https://github.com/{REPO}/releases/download/v6.1.0/s.exe"}},
+                {{"name":"RBX.Cursor.Studio.Portable.6.1.0.exe","browser_download_url":"https://github.com/{REPO}/releases/download/v6.1.0/p.exe"}}]}}"#,
+            s = sha.to_uppercase()
+        );
+        let r2 = parse_release(&parse_object(&json2).unwrap(), "6.0.0");
+        assert_eq!(r2.setup_asset.unwrap().sha256.as_deref(), Some(sha.as_str()));
+        assert_eq!(r2.portable_asset.unwrap().sha256.as_deref(), Some(b.as_str()));
+        assert_eq!(sha_from_notes("Portable: abc", &["portable"]), None);
         let draft = parse_release(&parse_object(r#"{"tag_name":"v9","draft":true}"#).unwrap(), "6.0.0");
         assert!(!draft.available && draft.version.is_none());
         // GitHub'ın noktalı adları
