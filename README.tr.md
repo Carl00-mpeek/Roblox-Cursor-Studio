@@ -24,7 +24,7 @@ RBX Cursor Studio bağımsız, topluluk yapımı bir araçtır — **Roblox Corp
 
 ## 🆕 6.0.0 ile gelenler
 
-- **Yerel Windows uygulaması olarak baştan yazıldı** (.NET Framework 4.8 / WPF), Electron yerine — tek süreç, tek ~3 MB'lık exe, çok daha düşük RAM ve işlemci kullanımı
+- **Yerel Windows uygulaması olarak baştan yazıldı** (Rust), Electron yerine — tek süreç, çalışma zamanı gerektirmeyen tek ~8 MB'lık exe, çok daha düşük RAM ve işlemci kullanımı
 - **Artık Node.js, npm veya C++ derleyicisi gerekmiyor** — animasyonlu imleç, tıklama sesi ve Discord durumu uygulamanın içinde
 - Roblox algılama artık 5 saniyede bir PowerShell başlatmıyor; imleç izi yalnızca kapladığı küçük alanı yeniden çiziyor
 - Klasik (alfa kanalsız) `.ani` imleçler artık doğru görünüyor; animasyon açıkken animasyonlu paket uygulanınca oluşan donma düzeltildi
@@ -94,7 +94,7 @@ Aktif tüm imleçleri tek bir tonla boya — boyut ve konum yerinde kalır.
 Arkaplanı değiştir, renk teması seç (mavi, mor, kırmızı, pembe, sarı), Türkçe / İngilizce anında geç, Windows başlangıcında aç, kapatınca tepsiye küçült, algılanan Roblox sürümünü gör — hepsi Ayarlar’da.
 
 ### 💻 Platform
-~3 MB'lık Setup kurulumu ya da tek bir taşınabilir exe. Windows 10/11 ile birlikte gelen .NET Framework 4.8 (WPF) ile yazılmış yerel bir Windows uygulaması: tek süreç, düşük RAM ve işlemci kullanımı. Animasyonlu imleç motoru uygulamanın içinde ve yalnızca gerektiğinde çalışır. Kaynak açık, ticari olmayan lisans.
+Küçük bir Setup kurulumu ya da tek bir ~8 MB'lık taşınabilir exe. Rust ile yazılmış, hiçbir çalışma zamanına ihtiyaç duymayan yerel bir Windows uygulaması: tek süreç, düşük RAM ve işlemci kullanımı. Animasyonlu imleç motoru uygulamanın içinde ve yalnızca gerektiğinde çalışır. Kaynak açık, ticari olmayan lisans.
 
 ---
 
@@ -102,7 +102,7 @@ Arkaplanı değiştir, renk teması seç (mavi, mor, kırmızı, pembe, sarı), 
 
 - **Setup** — `RBX Cursor Studio Setup <sürüm>.exe`: kullanıcın için kurar (yönetici izni gerekmez), Başlat menüsü / masaüstü kısayolu, `.rbxcursor` ilişkilendirmesi ve kaldırıcı ekler  
 - **Taşınabilir** — `RBX Cursor Studio Portable <sürüm>.exe`: indir ve çalıştır, kurulum yok  
-- Windows 10/11 gerekir (Windows 7 SP1+/8.1'de [.NET Framework 4.8](https://dotnet.microsoft.com/download/dotnet-framework/net48) kurulu olmalı)  
+- Windows 10/11 gerekir — başka bir şey kurmana gerek yok (.NET ya da başka bir çalışma zamanı yok)  
 - Eski sürümdeki paketlerin, geçmişin ve ayarların otomatik olarak kullanılır  
 
 > En güncel sürümü her zaman [Releases](../../releases) sayfasından al — yalnızca bu depodan indir.
@@ -120,16 +120,16 @@ Uygulama henüz kod imzalı değil; yeterince kişi çalıştırana kadar SmartS
 
 ## 🔧 Kaynak koddan derleme
 
-**Gereksinim:** [.NET SDK](https://dotnet.microsoft.com/download) 6 veya üstü. Windows'ta `build.bat` dosyasına çift tıklaman yeterli.
+**Gereksinim:** Windows'ta [Rust](https://rustup.rs) (kararlı sürüm). Windows'ta `build.bat` dosyasına çift tıklaman yeterli.
 
 ```bash
 git clone https://github.com/Carl00-mpeek/Roblox-Cursor-Studio.git
 cd Roblox-Cursor-Studio
-dotnet build RBXCursorStudio/RBXCursorStudio.csproj -c Release
-# → RBXCursorStudio/bin/Release/net48/RBXCursorStudio.exe
+cargo build --release -p rbxcs-app
+# → target/release/rbx-cursor-studio.exe
 ```
 
-Visual Studio ile `RBXCursorStudio.sln` dosyasını da açabilirsin. `v*` ile başlayan bir tag push'larsan (örn. `v5.1.0`, `.csproj` içindeki `<Version>` ile aynı olmalı) GitHub Actions exe'yi derleyip bir Release'e ekler. Kodun düzeni için [ARCHITECTURE.md](ARCHITECTURE.md).
+`v*` ile başlayan bir tag push'larsan (örn. `v6.1.0`, kök `Cargo.toml` içindeki `version` ile aynı olmalı) GitHub Actions exe'yi derleyip bir Release'e ekler. Kodun düzeni için [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ---
 

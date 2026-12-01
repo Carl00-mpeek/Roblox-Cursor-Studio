@@ -1,0 +1,22 @@
+[package]
+name = "rbxcs-core"
+description = "RBX Cursor Studio çekirdeği: JSON, PNG/ZIP, config, .rbxcursor biçimi, Roblox imleç yönetimi"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+authors.workspace = true
+
+[dependencies]
+serde_json = { version = "1", features = ["preserve_order"] }
+ryu-js = "1"
+flate2 = "1"
+sha2 = "0.10"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+fastrand = "2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_System_Threading", "Win32_System_Diagnostics_ToolHelp"] }
+
+[[bin]]
+name = "core-tests"
+path = "src/bin/core_tests.rs"

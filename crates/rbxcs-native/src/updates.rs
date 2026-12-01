@@ -1,0 +1,381 @@
+//! C# `Services/Updates.cs` karşılığı: güncelleme kontrolü (GitHub Releases API) ve doğrulanmış
+//! indirme. İndirilen dosya yalnızca resmi GitHub Release asset adresinden gelir; boyutu ve
+//! GitHub'ın verdiği SHA-256 özeti doğrulanmadan asla çalıştırılmaz.
+
+use std::fs::File;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use rbxcs_core::json::{parse_object, JObj, JObjExt};
+use rbxcs_core::{Error, Result};
+use serde_json::Value;
+use sha2::{Digest, Sha256};
+use windows_sys::Win32::UI::Shell::ShellExecuteW;
+use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+
+use crate::http::{self, Url};
+use crate::system::exe_path;
+use crate::win32::{wide, wide_path};
+
+pub const REPO: &str = "Carl00-mpeek/Roblox-Cursor-Studio";
+const API_URL: &str = "https://api.github.com/repos/Carl00-mpeek/Roblox-Cursor-Studio/releases/latest";
+pub const CHECK_INTERVAL: Duration = Duration::from_secs(6 * 3600);
+const ALLOWED_HOSTS: [&str; 3] = ["github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"];
+const USER_AGENT: &str = "RBX-Cursor-Studio-Updater";
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ReleaseAsset {
+    pub name: String,
+    pub url: String,
+    pub sha256: Option<String>,
+    pub size: i64,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ReleaseInfo {
+    pub available: bool,
+    pub version: Option<String>,
+    pub url: Option<String>,
+    pub notes: String,
+    pub setup_asset: Option<ReleaseAsset>,
+    pub portable_asset: Option<ReleaseAsset>,
+}
+
+/// Uygulama sürümü ("6.0.0"); C#'taki derleme sürümünün Major.Minor.Build kısmı.
+pub fn current_version() -> &'static str {
+    env!("CARGO_PKG_VERSION")
+}
+
+fn strip_v(s: &str) -> &str {
+    match s.as_bytes().first() {
+        Some(b'v') | Some(b'V') => &s[1..],
+        _ => s,
+    }
+}
+
+fn parse_version(v: &str) -> Vec<i32> {
+    let clean = strip_v(v.trim());
+    let core = clean.split(['-', '_', '+']).next().unwrap_or("");
+    core.split('.').map(|n| n.trim().parse::<i32>().unwrap_or(0)).collect()
+}
+
+pub fn is_newer(remote: &str, local: &str) -> bool {
+    let (a, b) = (parse_version(remote), parse_version(local));
+    for i in 0..a.len().max(b.len()) {
+        let x = a.get(i).copied().unwrap_or(0);
+        let y = b.get(i).copied().unwrap_or(0);
+        if x != y {
+            return x > y;
+        }
+    }
+    false
+}
+
+/// `^(?:rbx cursor studio )?(?:p1|p2…).*\.exe$` (büyük/küçük harf duyarsız).
+/// C#'tan farkı: GitHub yüklerken boşlukları noktaya çevirdiği için ("RBX.Cursor.Studio.Portable.6.0.0.exe")
+/// `.`, `-`, `_` de ayraç sayılır; C# deseni bu adları hiç eşleştiremiyordu.
+fn matches_asset(name: &str, prefixes: &[&str]) -> bool {
+    let lower = name.to_lowercase();
+    let Some(base) = lower.strip_suffix(".exe") else { return false };
+    let n = base.replace(['.', '-', '_'], " ");
+    let check = |s: &str| prefixes.iter().any(|p| s.starts_with(p));
+    check(&n) || n.strip_prefix("rbx cursor studio ").is_some_and(check)
+}
+
+fn pick_asset(assets: Option<&Vec<Value>>, prefixes: &[&str]) -> Option<ReleaseAsset> {
+    let found = assets?.iter().filter_map(Value::as_object).find(|a| matches_asset(a.str_or("name", ""), prefixes))?;
+    let url = found.get("browser_download_url")?.as_str()?.to_string();
+    let digest = found.str_or("digest", "");
+    let sha = if digest.len() >= 7 && digest[..7].eq_ignore_ascii_case("sha256:") { digest[7..].to_lowercase() } else { String::new() };
+    let valid = sha.len() == 64 && sha.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
+    Some(ReleaseAsset {
+        name: found.str_or("name", "").to_string(),
+        url,
+        size: found.num_or("size", 0.0) as i64,
+        sha256: valid.then_some(sha),
+    })
+}
+
+/// GitHub API yanıtını çözümler (ağdan bağımsız, test edilebilir).
+pub fn parse_release(release: &JObj, local_version: &str) -> ReleaseInfo {
+    let tag = release.str_or("tag_name", "");
+    if tag.is_empty() || release.truthy("draft") {
+        return ReleaseInfo::default();
+    }
+    let remote = strip_v(tag).to_string();
+    let body = release.str_or("body", "");
+    let units: Vec<u16> = body.encode_utf16().take(2000).collect();
+    let assets = release.get("assets").and_then(Value::as_array);
+    ReleaseInfo {
+        available: is_newer(&remote, local_version),
+        url: Some(release.str_or("html_url", "").to_string()),
+        setup_asset: pick_asset(assets, &["setup", "kurulum"]),
+        portable_asset: pick_asset(assets, &["portable"]),
+        notes: String::from_utf16_lossy(&units),
+        version: Some(remote),
+    }
+}
+
+pub fn fetch_latest() -> Result<ReleaseInfo> {
+    let mut res = http::get(&http::Request {
+        url: API_URL,
+        headers: &[("User-Agent", USER_AGENT), ("Accept", "application/vnd.github+json")],
+        follow_redirects: true,
+        timeout_ms: 10_000,
+    })?;
+    if res.status != 200 {
+        return Err(Error::new(format!("GitHub API HTTP {}", res.status)));
+    }
+    let text = res.read_to_string(8 << 20)?;
+    Ok(match parse_object(&text) {
+        Some(release) => parse_release(&release, current_version()),
+        None => ReleaseInfo::default(),
+    })
+}
+
+/// Portable derleme mi? (kurulum klasörlerinden birinde değilse ya da adında "portable" geçiyorsa)
+pub fn is_portable_build() -> bool {
+    let env = |k: &str| std::env::var(k).unwrap_or_default().to_lowercase();
+    let programs = Path::new(&env("LOCALAPPDATA")).join("Programs").display().to_string().to_lowercase();
+    is_portable_path(&exe_path().display().to_string(), &programs, &env("ProgramFiles"), &env("ProgramFiles(x86)"))
+}
+
+fn is_portable_path(exe: &str, programs: &str, pf: &str, pf86: &str) -> bool {
+    let exe = exe.to_lowercase();
+    if exe.contains("portable") {
+        return true;
+    }
+    let installed = exe.starts_with(programs)
+        || (!pf.is_empty() && exe.starts_with(pf))
+        || (!pf86.is_empty() && exe.starts_with(pf86));
+    !installed
+}
+
+pub fn is_expected_asset_url(raw: &str) -> bool {
+    Url::parse(raw).is_some_and(|u| {
+        u.scheme == "https"
+            && u.host == "github.com"
+            && u.path.to_lowercase().starts_with(&format!("/{}/releases/download/", REPO.to_lowercase()))
+    })
+}
+
+pub fn is_allowed_url(raw: &str) -> bool {
+    Url::parse(raw).is_some_and(|u| u.scheme == "https" && ALLOWED_HOSTS.contains(&u.host.as_str()))
+}
+
+fn sanitize_version(v: &str) -> String {
+    v.chars().map(|c| if c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-') { c } else { '_' }).collect()
+}
+
+/// En son sürümü yeniden sorgular, doğrulayarak indirir ve kurucuyu başlatır. `progress` 0..100 alır.
+pub fn download_and_install(mut progress: impl FnMut(i32)) -> Result<PathBuf> {
+    let latest = fetch_latest()?;
+    if !latest.available {
+        return Err(Error::new("İndirilecek daha yeni bir sürüm bulunamadı."));
+    }
+    let portable = is_portable_build();
+    let asset = if portable { latest.portable_asset.clone() } else { latest.setup_asset.clone() };
+    let Some(asset) = asset else {
+        return Err(Error::new(
+            if portable {
+                "Bu sürüm için Portable güncelleme dosyası bulunamadı."
+            } else {
+                "Bu sürüm için Setup güncelleme dosyası bulunamadı."
+            }
+            ,
+        ));
+    };
+    let Some(expected_sha) = asset.sha256.clone() else {
+        return Err(Error::new(
+            "GitHub Release asset için SHA-256 digest bulunamadı. Güvenlik nedeniyle dosya çalıştırılmadı.",
+        ));
+    };
+    if !is_expected_asset_url(&asset.url) {
+        return Err(Error::new("GitHub Release asset adresi doğrulanamadı."));
+    }
+    if !asset.name.to_lowercase().ends_with(".exe") {
+        return Err(Error::new("Güncelleme asset'i EXE değil."));
+    }
+
+    let version = sanitize_version(latest.version.as_deref().unwrap_or("update"));
+    let file_name = if portable {
+        format!("RBX Cursor Studio Portable {version}.exe")
+    } else {
+        format!("RBX Cursor Studio Setup {version}.exe")
+    };
+    let temp_dir = std::env::temp_dir();
+    let dest = temp_dir.join(file_name);
+    cleanup_old(&temp_dir, &dest);
+    let _ = std::fs::remove_file(&dest);
+
+    progress(0);
+    let tmp = PathBuf::from(format!("{}.download", dest.display()));
+    let result = download_verified(&asset, &expected_sha, &tmp, &mut progress).and_then(|_| {
+        std::fs::rename(&tmp, &dest).map_err(|e| Error::new(format!("{}: {e}", dest.display())))
+    });
+    if let Err(e) = result {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e);
+    }
+    progress(100);
+    let (verb, file) = (wide("open"), wide_path(&dest));
+    let rc = unsafe {
+        ShellExecuteW(std::ptr::null_mut(), verb.as_ptr(), file.as_ptr(), std::ptr::null(), std::ptr::null(), SW_SHOWNORMAL)
+    };
+    if (rc as isize) <= 32 {
+        return Err(Error::new(format!("Kurucu başlatılamadı ({}).", rc as isize)));
+    }
+    Ok(dest)
+}
+
+fn download_verified(asset: &ReleaseAsset, expected_sha: &str, tmp: &Path, progress: &mut impl FnMut(i32)) -> Result<()> {
+    let mut url = asset.url.clone();
+    let mut redirects = 0;
+    let mut res = loop {
+        if !is_allowed_url(&url) {
+            return Err(Error::new("Güvenilmeyen güncelleme yönlendirmesi engellendi."));
+        }
+        let res = http::get(&http::Request {
+            url: &url,
+            headers: &[("User-Agent", USER_AGENT)],
+            follow_redirects: false,
+            timeout_ms: 60_000,
+        })?;
+        if (300..400).contains(&res.status) {
+            if let Some(loc) = res.location.clone() {
+                if redirects >= 5 {
+                    return Err(Error::new("Çok fazla yönlendirme."));
+                }
+                redirects += 1;
+                let base = Url::parse(&url).ok_or_else(|| Error::new("Geçersiz adres."))?;
+                url = base.join(&loc);
+                continue;
+            }
+        }
+        break res;
+    };
+    if res.status != 200 {
+        return Err(Error::new(format!("İndirme hatası: HTTP {}", res.status)));
+    }
+    let total = if asset.size > 0 { asset.size as u64 } else { res.content_length.unwrap_or(0) };
+    let mut out = File::create(tmp).map_err(|e| Error::new(format!("{}: {e}", tmp.display())))?;
+    let mut sha = Sha256::new();
+    let mut buf = vec![0u8; 81920];
+    let mut received: u64 = 0;
+    let mut last_pct = -1;
+    loop {
+        let n = res.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        out.write_all(&buf[..n]).map_err(|e| Error::new(format!("{}: {e}", tmp.display())))?;
+        sha.update(&buf[..n]);
+        received += n as u64;
+        if let Some(pct) = (received * 100).checked_div(total) {
+            let pct = pct.min(100) as i32;
+            if pct != last_pct {
+                last_pct = pct;
+                progress(pct);
+            }
+        }
+    }
+    out.flush().map_err(|e| Error::new(e.to_string()))?;
+    drop(out);
+    let actual: String = sha.finalize().iter().map(|b| format!("{b:02x}")).collect();
+    if asset.size > 0 && received != asset.size as u64 {
+        return Err(Error::new(format!(
+            "Güncelleme boyutu doğrulanamadı. Beklenen: {}, alınan: {received}.",
+            asset.size
+        )));
+    }
+    if actual != expected_sha {
+        return Err(Error::new("Güncelleme SHA-256 doğrulaması başarısız. Dosya çalıştırılmadı."));
+    }
+    Ok(())
+}
+
+/// `^rbx cursor studio (setup|kurulum|portable) .+\.exe(?:\.download)?$`
+fn is_old_download(name: &str) -> bool {
+    let n = name.to_lowercase();
+    let Some(rest) = n.strip_prefix("rbx cursor studio ") else { return false };
+    let Some(rest) = ["setup ", "kurulum ", "portable "].iter().find_map(|p| rest.strip_prefix(p)) else { return false };
+    let rest = rest.strip_suffix(".download").unwrap_or(rest);
+    rest.strip_suffix(".exe").is_some_and(|v| !v.is_empty())
+}
+
+fn cleanup_old(temp_dir: &Path, keep: &Path) {
+    let Ok(entries) = std::fs::read_dir(temp_dir) else { return };
+    let keep_l = keep.display().to_string().to_lowercase();
+    for e in entries.flatten() {
+        let p = e.path();
+        if !p.is_file() {
+            continue;
+        }
+        let Some(name) = p.file_name().and_then(|n| n.to_str()) else { continue };
+        if !is_old_download(name) || p.display().to_string().to_lowercase() == keep_l {
+            continue;
+        }
+        let _ = std::fs::remove_file(&p);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn version_compare_like_csharp() {
+        assert!(is_newer("v6.0.1", "6.0.0"));
+        assert!(is_newer("6.1", "6.0.9"));
+        assert!(!is_newer("6.0.0", "6.0.0"));
+        assert!(!is_newer("6.0.0-beta", "6.0.0"));
+        assert!(!is_newer("5.9.9", "6.0.0"));
+        assert!(is_newer("V7", "6.9.9"));
+        assert!(!is_newer("garbage", "0.0.1"));
+    }
+
+    #[test]
+    fn release_parsing_and_asset_selection() {
+        let sha = "a".repeat(64);
+        let json = format!(
+            r#"{{"tag_name":"v6.1.0","html_url":"https://github.com/x","body":"notes","assets":[
+                {{"name":"RBX Cursor Studio Setup 6.1.0.exe","browser_download_url":"https://github.com/{REPO}/releases/download/v6.1.0/s.exe","size":10,"digest":"sha256:{}"}},
+                {{"name":"Portable.exe","browser_download_url":"https://github.com/{REPO}/releases/download/v6.1.0/p.exe","size":5,"digest":"md5:x"}},
+                {{"name":"setup.zip","browser_download_url":"https://x/y"}}]}}"#,
+            sha.to_uppercase()
+        );
+        let r = parse_release(&parse_object(&json).unwrap(), "6.0.0");
+        assert!(r.available);
+        assert_eq!(r.version.as_deref(), Some("6.1.0"));
+        let s = r.setup_asset.unwrap();
+        assert_eq!(s.size, 10);
+        assert_eq!(s.sha256.as_deref(), Some(sha.as_str()));
+        assert!(is_expected_asset_url(&s.url));
+        let p = r.portable_asset.unwrap();
+        assert_eq!(p.sha256, None);
+        let draft = parse_release(&parse_object(r#"{"tag_name":"v9","draft":true}"#).unwrap(), "6.0.0");
+        assert!(!draft.available && draft.version.is_none());
+        // GitHub'ın noktalı adları
+        assert!(matches_asset("RBX.Cursor.Studio.Portable.6.0.0.exe", &["portable"]));
+        assert!(matches_asset("RBX.Cursor.Studio.Setup.6.0.0.exe", &["setup", "kurulum"]));
+        assert!(!matches_asset("RBX.Cursor.Studio.Portable.6.0.0.zip", &["portable"]));
+        assert!(!matches_asset("Other.Portable.exe", &["portable"]));
+    }
+
+    #[test]
+    fn url_and_path_guards() {
+        assert!(!is_expected_asset_url("https://github.com/other/repo/releases/download/v1/a.exe"));
+        assert!(!is_expected_asset_url("http://github.com/Carl00-mpeek/Roblox-Cursor-Studio/releases/download/v1/a.exe"));
+        assert!(is_allowed_url("https://objects.githubusercontent.com/abc"));
+        assert!(!is_allowed_url("https://evil.example/abc"));
+        assert!(is_old_download("RBX Cursor Studio Setup 6.0.1.exe"));
+        assert!(is_old_download("rbx cursor studio portable 6.0.1.exe.download"));
+        assert!(!is_old_download("RBX Cursor Studio Setup .exe"));
+        assert!(!is_old_download("other.exe"));
+        assert_eq!(sanitize_version("6.1.0 beta/2"), "6.1.0_beta_2");
+        assert!(is_portable_path(r"C:\Tools\RBX.exe", r"c:\users\u\appdata\local\programs", r"c:\program files", ""));
+        assert!(!is_portable_path(r"C:\Program Files\RBX\RBX.exe", "x", r"c:\program files", ""));
+        assert!(is_portable_path(r"C:\Program Files\RBX Portable.exe", "x", r"c:\program files", ""));
+    }
+}

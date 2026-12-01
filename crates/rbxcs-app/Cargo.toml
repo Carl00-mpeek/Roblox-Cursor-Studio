@@ -1,0 +1,27 @@
+[package]
+name = "rbxcs-app"
+description = "RBX Cursor Studio masaüstü uygulaması (egui arayüzü)"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+authors.workspace = true
+
+[dependencies]
+rbxcs-core = { path = "../rbxcs-core" }
+rbxcs-native = { path = "../rbxcs-native" }
+serde_json = { version = "1", features = ["preserve_order"] }
+png = "0.18"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "bmp", "gif", "ico"] }
+eframe = { version = "0.37", default-features = false, features = ["glow", "default_fonts"] }
+rfd = { version = "0.18", default-features = false }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_HiDpi"] }
+
+[[bin]]
+name = "rbx-cursor-studio"
+path = "src/main.rs"
+
+[build-dependencies]
+winresource = "0.1"
