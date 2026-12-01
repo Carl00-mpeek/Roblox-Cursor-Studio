@@ -1,9 +1,5 @@
-# .NET derleme çıktıları
-bin/
-obj/
-*.user
-.vs/
-*.suo
+# Rust derleme çıktıları
+target/
 
 # Günlükler / geçici
 *.log

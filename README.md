@@ -24,7 +24,7 @@ RBX Cursor Studio is an independent, community-made tool — **not affiliated wi
 
 ## 🆕 What's New in 6.0.0
 
-- **Rewritten from scratch as a native Windows app** (.NET Framework 4.8 / WPF) instead of Electron — one process, a single ~3 MB exe, far lower RAM and CPU use
+- **Rewritten from scratch as a native Windows app** (Rust) instead of Electron — one process, a single self-contained ~8 MB exe with no runtime to install, far lower RAM and CPU use
 - **No more Node.js, npm or C++ compiler** — animated cursors, click sound and Discord presence are built in
 - Roblox detection no longer launches PowerShell every 5 seconds; the cursor trail only redraws the small area it covers
 - Classic (non-alpha) `.ani` cursors now render correctly; fixed a freeze when applying an animated pack with the animation turned on
@@ -89,7 +89,7 @@ Recolor every active cursor with a single hue — size and position stay put.
 Swap the app background, pick a color theme (blue, purple, red, pink, yellow), switch English / Turkish instantly, launch on Windows startup, minimize to the tray on close, and see the detected Roblox version — all from Settings.
 
 ### 💻 Platform
-A ~3 MB Setup installer or a single portable exe. Native Windows app built with .NET Framework 4.8 (WPF), which ships with Windows 10/11: one process, low RAM and CPU use. The animated cursor engine runs inside the app and only while it's needed. Source is public under a noncommercial license.
+A small Setup installer or a single ~8 MB portable exe. Native Windows app written in Rust with no runtime dependencies: one process, low RAM and CPU use. The animated cursor engine runs inside the app and only while it's needed. Source is public under a noncommercial license.
 
 ---
 
@@ -97,7 +97,7 @@ A ~3 MB Setup installer or a single portable exe. Native Windows app built with 
 
 - **Setup** — `RBX Cursor Studio Setup <version>.exe`: installs for your user (no admin needed), adds Start menu / desktop shortcuts, `.rbxcursor` file association and an uninstaller  
 - **Portable** — `RBX Cursor Studio Portable <version>.exe`: just download and run, no install needed  
-- Requires Windows 10/11 (or Windows 7 SP1+/8.1 with [.NET Framework 4.8](https://dotnet.microsoft.com/download/dotnet-framework/net48))  
+- Requires Windows 10/11 — nothing else to install (no .NET or other runtime)  
 - Your packs, history and settings from older versions are picked up automatically  
 
 > Always grab the latest build from the [Releases](../../releases) page — only download from this repository.
@@ -115,16 +115,16 @@ The app isn’t code-signed yet, so SmartScreen may warn until enough people hav
 
 ## 🔧 Building from source
 
-**Requirements:** [.NET SDK](https://dotnet.microsoft.com/download) 6 or newer. Windows users can simply double-click `build.bat`.
+**Requirements:** [Rust](https://rustup.rs) (stable) on Windows. Windows users can simply double-click `build.bat`.
 
 ```bash
 git clone https://github.com/Carl00-mpeek/Roblox-Cursor-Studio.git
 cd Roblox-Cursor-Studio
-dotnet build RBXCursorStudio/RBXCursorStudio.csproj -c Release
-# → RBXCursorStudio/bin/Release/net48/RBXCursorStudio.exe
+cargo build --release -p rbxcs-app
+# → target/release/rbx-cursor-studio.exe
 ```
 
-Or open `RBXCursorStudio.sln` in Visual Studio. Pushing a `v*` tag (e.g. `v5.1.0`, matching `<Version>` in the `.csproj`) makes GitHub Actions build the exe and attach it to a Release. See [ARCHITECTURE.md](ARCHITECTURE.md) for how the code is organised.
+Pushing a `v*` tag (e.g. `v6.1.0`, matching `version` in the root `Cargo.toml`) makes GitHub Actions build the exe and attach it to a Release. See [ARCHITECTURE.md](ARCHITECTURE.md) for how the code is organised.
 
 ---
 

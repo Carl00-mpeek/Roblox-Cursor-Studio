@@ -1,9 +1,9 @@
 name: Derle ve yayınla
-# Windows sunucusunda uygulamayı derler, testleri çalıştırır; taşınabilir exe ve Setup (kurulum) üretir.
-#  1) "v" ile başlayan bir tag push'layınca (örn. v5.1.0) iki exe de bir GitHub Release'e eklenir.
-#     Tag, RBXCursorStudio.csproj içindeki <Version> ile başlamalı (v5.1.0 <-> 5.1.0);
+# Windows sunucusunda Rust uygulamasını derler, testleri çalıştırır; taşınabilir exe ve Setup (kurulum) üretir.
+#  1) "v" ile başlayan bir tag push'layınca (örn. v6.1.0) iki exe de bir GitHub Release'e eklenir.
+#     Tag, kök Cargo.toml içindeki [workspace.package] version ile başlamalı (v6.1.0 <-> 6.1.0);
 #     sonuna _hotfix, -beta gibi ek gelebilir.
-#     Örnek:  git tag v5.1.0 && git push origin v5.1.0
+#     Örnek:  git tag v6.1.0 && git push origin v6.1.0
 #  2) Actions sekmesinden "Run workflow" ile elle de çalışır; çıktı Artifacts olarak indirilir.
 #  3) Dallara push'larda ve PR'larda yalnızca derleme + test yapılır (exe yine Artifacts'ta).
 on:
@@ -17,17 +17,21 @@ permissions:
 concurrency:
   group: build-${{ github.ref }}
   cancel-in-progress: true
+env:
+  CARGO_TERM_COLOR: always
 jobs:
   build:
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 40
     steps:
       - name: Kodu indir
         uses: actions/checkout@v6
-      - name: .NET SDK kur
-        uses: actions/setup-dotnet@v4
+      - name: Rust araç zincirini kur
+        uses: dtolnay/rust-toolchain@stable
         with:
-          dotnet-version: '8.0.x'
+          components: clippy
+      - name: Cargo önbelleği
+        uses: Swatinem/rust-cache@v2
       - name: Node.js kur (paket biçimi uyumluluk testleri için)
         uses: actions/setup-node@v6
         with:
@@ -36,32 +40,37 @@ jobs:
         id: ver
         shell: pwsh
         run: |
-          [xml]$p = Get-Content RBXCursorStudio/RBXCursorStudio.csproj
-          $v = ($p.Project.PropertyGroup | Where-Object { $_.Version } | Select-Object -First 1).Version
+          $m = Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1
+          if (-not $m) { throw 'Cargo.toml içinde sürüm bulunamadı' }
+          $v = $m.Matches[0].Groups[1].Value
           Write-Host "Sürüm: $v"
           if ($env:GITHUB_REF -like 'refs/tags/v*') {
             $pattern = '^v' + [regex]::Escape($v) + '($|[_+-])'
-            if ($env:GITHUB_REF_NAME -notmatch $pattern) { throw "Tag ($env:GITHUB_REF_NAME) csproj sürümüyle ($v) uyuşmuyor." }
+            if ($env:GITHUB_REF_NAME -notmatch $pattern) { throw "Tag ($env:GITHUB_REF_NAME) Cargo.toml sürümüyle ($v) uyuşmuyor." }
           }
           "version=$v" >> $env:GITHUB_OUTPUT
-      - name: Testler
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Birim testleri
+        run: cargo test --workspace --locked
+      - name: Uyumluluk testleri (eski JS paket biçimiyle)
         shell: pwsh
         run: |
           $fx = Join-Path $env:RUNNER_TEMP 'fixtures'
-          node CoreTests/fixtures-tools/make-fixtures.js . $fx
+          node tests/compat/make-fixtures.js . $fx
           if ($LASTEXITCODE -ne 0) { throw 'Test girdileri üretilemedi' }
-          dotnet run --project CoreTests -c Release -- $fx
-          if ($LASTEXITCODE -ne 0) { throw 'C# testleri başarısız' }
-          node CoreTests/fixtures-tools/verify-cs-output.js . $fx
+          cargo run --locked -p rbxcs-core --bin core-tests -- $fx
+          if ($LASTEXITCODE -ne 0) { throw 'Çekirdek testleri başarısız' }
+          node tests/compat/verify-output.js . $fx
           if ($LASTEXITCODE -ne 0) { throw 'Uyumluluk testleri başarısız' }
-      - name: Derle
-        run: dotnet build RBXCursorStudio/RBXCursorStudio.csproj -c Release
+      - name: Derle (release)
+        run: cargo build --release --locked -p rbxcs-app
       - name: Exe'yi hazırla
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force out | Out-Null
           # Ad, uygulamanın güncelleme denetleyicisinin aradığı biçimle aynı ("... Portable <sürüm>.exe")
-          Copy-Item RBXCursorStudio/bin/Release/net48/RBXCursorStudio.exe "out/RBX Cursor Studio Portable ${{ steps.ver.outputs.version }}.exe"
+          Copy-Item target/release/rbx-cursor-studio.exe "out/RBX Cursor Studio Portable ${{ steps.ver.outputs.version }}.exe"
       - name: Setup (kurulum) dosyasını derle
         shell: pwsh
         run: |
@@ -70,7 +79,7 @@ jobs:
             choco install innosetup -y --no-progress | Out-Host
             $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           }
-          & $iscc /Qp "/DMyAppVersion=${{ steps.ver.outputs.version }}" "/DSourceExe=..\RBXCursorStudio\bin\Release\net48\RBXCursorStudio.exe" installer/setup.iss
+          & $iscc /Qp "/DMyAppVersion=${{ steps.ver.outputs.version }}" "/DSourceExe=..\target\release\rbx-cursor-studio.exe" installer/setup.iss
           if ($LASTEXITCODE -ne 0) { throw 'Setup derlenemedi' }
           Copy-Item "installer/Output/RBX Cursor Studio Setup ${{ steps.ver.outputs.version }}.exe" out/
       - name: Artifact olarak yükle
