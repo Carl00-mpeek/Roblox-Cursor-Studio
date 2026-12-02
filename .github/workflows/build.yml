@@ -133,34 +133,3 @@ jobs:
             gh release create $tag $files --title "RBX Cursor Studio $tag" --notes-file notes.md --generate-notes
           }
           if ($LASTEXITCODE -ne 0) { throw 'Release oluşturulamadı / güncellenemedi' }
-
-  # Uygulamayı Linux'ta Wine ile açıp her sayfanın ekran görüntüsünü alır (tasarımı Windows'a
-  # geçmeden, telefondan bile kontrol etmek için). Görüntüler "ekran-goruntuleri" artifact'indedir.
-  screenshots:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    steps:
-      - name: Kodu indir
-        uses: actions/checkout@v6
-      - name: Rust araç zincirini kur
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: x86_64-pc-windows-gnu
-      - name: Cargo önbelleği
-        uses: Swatinem/rust-cache@v2
-      - name: Wine ve araçları kur
-        run: |
-          sudo dpkg --add-architecture i386
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends wine64 xvfb imagemagick xdotool x11-utils \
-            fonts-inter fonts-dejavu-core fonts-dejavu-extra fontconfig gcc-mingw-w64-x86-64
-      - name: Windows için derle
-        run: cargo build --release --locked -p rbxcs-app --target x86_64-pc-windows-gnu
-      - name: Ekran görüntülerini al
-        run: tests/screenshots/run.sh target/x86_64-pc-windows-gnu/release/rbx-cursor-studio.exe screenshots
-      - name: Artifact olarak yükle
-        uses: actions/upload-artifact@v7
-        with:
-          name: ekran-goruntuleri
-          path: screenshots/*.png
-          if-no-files-found: error
