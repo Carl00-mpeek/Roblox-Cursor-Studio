@@ -9,7 +9,7 @@ use rbxcs_core::config;
 use rbxcs_core::cursor_manager::{self, HistoryEntry};
 use rbxcs_core::json::{self, JObj, JObjExt};
 use rbxcs_core::pack_manager;
-use rbxcs_native::{click_sound, discord, hotkeys, system, trail, updates};
+use rbxcs_native::{click_sound, hotkeys, system, trail, updates};
 use serde_json::Value;
 
 use crate::app::{self, spawn, App, ToastKind};
@@ -235,10 +235,7 @@ impl App {
         egui::ScrollArea::vertical().id_salt(("page-settings", self.settings.tab.clone())).auto_shrink([false, false]).show(ui, |ui| {
             match self.settings.tab.as_str() {
                 "appearance" => self.appearance_tab(ui),
-                "effects" => {
-                    ui.ctx().request_repaint_after(Duration::from_secs(2));
-                    self.effects_tab(ui);
-                }
+                "effects" => self.effects_tab(ui),
                 "automation" => self.automation_tab(ui),
                 _ => self.general_tab(ui),
             }
@@ -646,18 +643,6 @@ impl App {
                 app::anim().set_click_sound_enabled(on);
                 self.info(t(if on { "clicksound_on" } else { "clicksound_off" }));
             }
-        });
-        ui.add_space(14.0);
-        section(ui, &t("settings_sec_integrations"), |ui| {
-            k::settings_row(ui, &t("discord_title"), &t("discord_desc"), |ui| {
-                let c = discord::connected();
-                let (key, bg, fg) = if c {
-                    ("discord_status_connected", argb(0x26, 0x4A, 0xDE, 0x80), theme::OK)
-                } else {
-                    ("discord_status_waiting", argb(0x1A, 0xFF, 0xFF, 0xFF), theme::MUTED)
-                };
-                k::chip(ui, &t(key), bg, fg);
-            });
         });
     }
 
