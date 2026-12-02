@@ -261,7 +261,7 @@ impl App {
 
     fn pack_card(&mut self, ui: &mut Ui, p: &PackInfo) {
         let is_active = self.packs.active.as_deref() == Some(p.name.as_str());
-        k::card(ui, 12.0, 16, is_active.then(theme::accent), |ui| {
+        k::card(ui, 12.0, theme::R_CARD, is_active.then(theme::accent), |ui| {
             ui.set_width(ui.available_width());
             let (thumb, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 110.0), Sense::hover());
             ui.painter().rect_filled(thumb, 12, argb(0x40, 0, 0, 0));

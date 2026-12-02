@@ -95,6 +95,18 @@ cargo run -p rbxcs-core --bin core-tests -- ./fx               # Rust tarafı ka
 node tests/compat/verify-output.js . ./fx                      # Rust çıktısını JS ile doğrula
 ```
 
+Ekran görüntüleri (Linux'ta Wine ile; CI her push'ta çalıştırır, `ekran-goruntuleri` artifact'i):
+
+```bash
+cargo build --release -p rbxcs-app --target x86_64-pc-windows-gnu
+tests/screenshots/run.sh target/x86_64-pc-windows-gnu/release/rbx-cursor-studio.exe ./screenshots
+```
+
+Senaryo sahte bir Roblox kurulumu ve örnek font kütüphanesi hazırlar; her sayfa uygulamanın
+`RBXCS_START_VIEW` ortam değişkeniyle (`home`, `packs`, `anim`, `fonts`, `settings:<sekme>`,
+`color`, `editor`) doğrudan açılır. Windows'a özel testler de aynı şekilde Wine'da koşabilir:
+`CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUNNER=<wine sarmalayıcısı> cargo test --target x86_64-pc-windows-gnu`.
+
 Elle deneme araçları: `cargo run -p rbxcs-native --bin anim-demo -- <dosya.ani>` (animasyon motoru)
 ve `cargo run -p rbxcs-native --bin effects-demo` (tıklama sesi, imleç izi).
 

@@ -250,7 +250,7 @@ impl App {
         let (stage, resp) = ui.allocate_exact_size(vec2(w, 170.0), Sense::hover());
         resp.on_hover_text(t("font_note"));
         let p = ui.painter();
-        p.rect_filled(stage, 14, argb(0x40, 0, 0, 0));
+        p.rect_filled(stage, theme::R_INNER, argb(0x40, 0, 0, 0));
         let c = stage.center();
         p.text(c - vec2(0.0, 38.0), Align2::CENTER_CENTER, SAMPLE_BIG, FontId::new(44.0, regular.clone()), theme::TEXT);
         p.text(c + vec2(0.0, 16.0), Align2::CENTER_CENTER, SAMPLE_LINE, FontId::new(17.0, regular), argb(0xD0, 0xFF, 0xFF, 0xFF));
@@ -390,7 +390,7 @@ impl App {
         ui.add_space(14.0);
         if self.fonts.list.is_empty() {
             let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 110.0), Sense::hover());
-            ui.painter().rect_stroke(r, 14, Stroke::new(1.0, theme::LINE), StrokeKind::Inside);
+            ui.painter().rect_stroke(r, theme::R_CARD, Stroke::new(1.0, theme::LINE), StrokeKind::Inside);
             let text = if self.fonts.loading { t("checking") } else { t("font_empty") };
             app::paint_center_text(ui, r, &text, 13.0, theme::MUTED);
             return;
@@ -405,12 +405,12 @@ impl App {
         let is_regular = draft.as_ref().is_some_and(|d| d.regular == info.file);
         let is_bold = draft.as_ref().is_some_and(|d| d.bold.as_deref() == Some(info.file.as_str()));
         let fam = self.font_family(ui.ctx(), &info.file);
-        k::card(ui, 12.0, 16, is_regular.then(theme::accent), |ui| {
+        k::card(ui, 12.0, theme::R_CARD, is_regular.then(theme::accent), |ui| {
             ui.set_width(ui.available_width());
             let (stage, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 84.0), Sense::click());
             let p = ui.painter();
-            p.rect_filled(stage, 12, if is_regular { theme::accent_faint() } else { argb(0x40, 0, 0, 0) });
-            p.rect_stroke(stage, 12, Stroke::new(1.0, theme::LINE), StrokeKind::Inside);
+            p.rect_filled(stage, theme::R_INNER, if is_regular { theme::accent_faint() } else { argb(0x40, 0, 0, 0) });
+            p.rect_stroke(stage, theme::R_INNER, Stroke::new(1.0, theme::LINE), StrokeKind::Inside);
             p.text(stage.center(), Align2::CENTER_CENTER, "Aa", FontId::new(40.0, fam), theme::TEXT);
             let chip = if is_regular {
                 Some(t("font_chip_regular"))

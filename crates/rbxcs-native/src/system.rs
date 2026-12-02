@@ -26,7 +26,7 @@ use windows_sys::Win32::System::Pipes::{
 };
 use windows_sys::Win32::System::Registry::{
     RegCloseKey, RegCreateKeyExW, RegDeleteValueW, RegOpenKeyExW, RegQueryValueExW, RegSetValueExW, HKEY,
-    HKEY_CURRENT_USER, KEY_READ, KEY_WRITE, REG_EXPAND_SZ, REG_OPTION_NON_VOLATILE, REG_SZ,
+    HKEY_CURRENT_USER, KEY_READ, KEY_WRITE, REG_DWORD, REG_EXPAND_SZ, REG_OPTION_NON_VOLATILE, REG_SZ,
 };
 use windows_sys::Win32::System::Threading::{CreateMutexW, ReleaseMutex};
 use windows_sys::Win32::System::WindowsProgramming::GetUserNameW;
@@ -97,6 +97,13 @@ impl Key {
         }
     }
 
+    fn get_dword(&self, name: &str) -> Option<u32> {
+        let n = wide(name);
+        let (mut ty, mut v, mut size) = (0u32, 0u32, 4u32);
+        let rc = unsafe { RegQueryValueExW(self.0, n.as_ptr(), std::ptr::null(), &mut ty, &mut v as *mut u32 as *mut u8, &mut size) };
+        (rc == 0 && ty == REG_DWORD && size == 4).then_some(v)
+    }
+
     fn set_str(&self, name: &str, value: &str) -> std::io::Result<()> {
         let n = wide(name);
         let v = wide(value);
@@ -122,6 +129,14 @@ impl Drop for Key {
             RegCloseKey(self.0);
         }
     }
+}
+
+// ---------------- Windows vurgu rengi ----------------
+
+/// Windows'ta seçili vurgu rengi (RGB). `DWM\AccentColor` 0xAABBGGRR biçimindedir.
+pub fn accent_color() -> Option<[u8; 3]> {
+    let v = Key::open(r"Software\Microsoft\Windows\DWM")?.get_dword("AccentColor")?;
+    Some([v as u8, (v >> 8) as u8, (v >> 16) as u8])
 }
 
 // ---------------- Windows başlangıcında açılma ----------------

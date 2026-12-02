@@ -44,7 +44,7 @@ fn main() {
         return;
     }
 
-    std::panic::set_hook(Box::new(|info| config::log_error(&format!("panic: {info}"))));
+    rbxcs_app::crash::install();
 
     config::extract_bundled_assets();
     let cfg = config::snapshot();

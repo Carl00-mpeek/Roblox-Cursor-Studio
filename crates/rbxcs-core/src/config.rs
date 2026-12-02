@@ -146,7 +146,7 @@ pub fn log_error(text: &str) {
 }
 
 // ---------- config.json ----------
-pub const THEMES: [&str; 5] = ["blue", "purple", "red", "pink", "yellow"];
+pub const THEMES: [&str; 6] = ["blue", "purple", "red", "pink", "yellow", "system"];
 pub const TRAIL_STYLES: [&str; 7] = ["classic", "stars", "sparkles", "smoke", "fire", "hearts", "rainbow"];
 
 pub fn defaults() -> JObj {
@@ -154,6 +154,9 @@ pub fn defaults() -> JObj {
         "theme": "red",
         "accent": "#e11d48",
         "background": "background.png",
+        "backgroundDim": 0,
+        "backgroundBlur": false,
+        "reduceMotion": false,
         "lastPack": "",
         "windowBounds": { "width": 1200, "height": 760 },
         "autoReinstall": true,
@@ -195,14 +198,47 @@ pub fn defaults() -> JObj {
 
 static CONFIG: Mutex<Option<JObj>> = Mutex::new(None);
 
+/// Ayar dosyası biçiminin sürümü. Varsayılanlar ya da anlamlar değiştiğinde artırılır ve
+/// `migrate`'e o sürüme geçişi yapan adım eklenir; her adım bir kez, sırayla çalışır.
+pub const CONFIG_VERSION: u64 = 1;
+const VERSION_KEY: &str = "configVersion";
+
+/// `from` sürümündeki ayarları `CONFIG_VERSION`'a taşır. Değişiklik yaptıysa `true`.
+pub fn migrate(cfg: &mut JObj, from: u64) -> bool {
+    if from >= CONFIG_VERSION {
+        return false;
+    }
+    for v in from + 1..=CONFIG_VERSION {
+        migrate_step(cfg, v);
+    }
+    cfg.insert(VERSION_KEY.into(), Value::from(CONFIG_VERSION));
+    true
+}
+
+/// Tek bir sürüme geçiş. Yeni adım eklerken: `if version == 2 { … }`.
+/// - 1: sürüm numarası ilk kez yazılıyor; ayarların anlamı değişmedi.
+fn migrate_step(_cfg: &mut JObj, _version: u64) {}
+
 fn read_from_disk() -> JObj {
     let mut cfg = defaults();
     let path = &paths().config_path;
+    // Dosya yoksa ilk kurulumdur: geçiş gerekmez, güncel sürümle başlar.
+    let mut from = CONFIG_VERSION;
     if path.exists() {
-        match fs::read_to_string(path).map(|t| json::parse_object(&t)) {
-            Ok(Some(o)) => cfg.merge(&o),
+        match fs::read_to_string(path).map(|t| json::parse_object(t.trim_start_matches('\u{feff}'))) {
+            Ok(Some(o)) => {
+                from = o.get(VERSION_KEY).and_then(Value::as_u64).unwrap_or(0);
+                cfg.merge(&o);
+            }
             Ok(None) => log_error("config.json okunamadı (geçersiz JSON)"),
             Err(e) => log_error(&format!("config.json: {e}")),
+        }
+    }
+    cfg.insert(VERSION_KEY.into(), Value::from(CONFIG_VERSION.max(from)));
+    if migrate(&mut cfg, from) {
+        // Kilit altındayız; `save()` yerine doğrudan yaz.
+        if let Err(e) = write_atomic(path, &json::stringify_obj(&cfg)) {
+            log_error(&format!("config.json kaydedilemedi: {e}"));
         }
     }
     cfg
@@ -261,4 +297,18 @@ pub fn theme() -> String {
 
 pub fn language() -> &'static str {
     if with(|c| c.str_or("language", "en") == "tr") { "tr" } else { "en" }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn migrates_once_and_stamps_version() {
+        let mut c = JObj::new();
+        assert!(migrate(&mut c, 0));
+        assert_eq!(c.get(VERSION_KEY).and_then(Value::as_u64), Some(CONFIG_VERSION));
+        assert!(!migrate(&mut c, CONFIG_VERSION));
+        assert!(!migrate(&mut c, CONFIG_VERSION + 1), "gelecek sürümün dosyasına dokunulmaz");
+    }
 }

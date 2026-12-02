@@ -115,7 +115,7 @@
   "background_import_error": "Arkaplan içe aktarıldı ✓",
   "language": "Dil / Language",
   "ui_theme": "Tema",
-  "ui_theme_desc": "Arayüz rengi — mavi, mor, kırmızı, pembe veya sarı",
+  "ui_theme_desc": "Arayüz rengi: Windows vurgu rengi, mavi, mor, kırmızı, pembe ya da sarı",
   "theme_applied": "Tema uygulandı",
   "turkish": "Türkçe",
   "english": "English",
@@ -397,7 +397,17 @@
   "font_default_short": "Roblox'un kendi fontları",
   "font_add_tip": ".ttf ya da .otf dosyası seç; dosyaları sayfaya sürükleyip bırakmak da olur.",
   "font_library_title_n": "Font kütüphanesi · {n}",
-  "font_library_tip": "Bir karta tıklayınca o font normal yazı için seçilir."
+  "font_library_tip": "Bir karta tıklayınca o font normal yazı için seçilir.",
+  "theme_system": "Sistem rengi (Windows vurgu rengi)",
+  "background_dim": "Karartma",
+  "background_dim_desc": "Arkaplan görselini koyulaştırır; yazılar daha kolay okunur.",
+  "background_blur": "Bulanıklaştır",
+  "background_blur_desc": "Arkaplan görselini yumuşak bir bulanıklıkla gösterir.",
+  "background_none": "Sade",
+  "settings_sec_motion": "Hareket",
+  "reduce_motion": "Animasyonları azalt",
+  "reduce_motion_desc": "Sekme, sayfa ve düğme geçişleri beklemeden yapılır. Zayıf bilgisayarlarda ve harekete duyarlıysan işe yarar.",
+  "crash_previous": "Uygulama geçen sefer beklenmedik şekilde kapandı. Ayrıntılar error.log dosyasında."
  },
  "en": {
   "editor_drag_hint": "Drag the image to reposition it",
@@ -515,7 +525,7 @@
   "background_import_error": "Background imported ✓",
   "language": "Language / Dil",
   "ui_theme": "Theme",
-  "ui_theme_desc": "UI color — blue, purple, red, pink or yellow",
+  "ui_theme_desc": "UI color: Windows accent color, blue, purple, red, pink or yellow",
   "theme_applied": "Theme applied",
   "turkish": "Türkçe",
   "english": "English",
@@ -797,6 +807,16 @@
   "font_default_short": "Roblox's own fonts",
   "font_add_tip": "Pick a .ttf or .otf file; you can also drag and drop files onto the page.",
   "font_library_title_n": "Font library · {n}",
-  "font_library_tip": "Click a card to use that font for regular text."
+  "font_library_tip": "Click a card to use that font for regular text.",
+  "theme_system": "System color (Windows accent color)",
+  "background_dim": "Dim",
+  "background_dim_desc": "Darkens the background image so text is easier to read.",
+  "background_blur": "Blur",
+  "background_blur_desc": "Shows the background image with a soft blur.",
+  "background_none": "Plain",
+  "settings_sec_motion": "Motion",
+  "reduce_motion": "Reduce animations",
+  "reduce_motion_desc": "Tab, page and button transitions happen instantly. Useful on slower PCs or if you are sensitive to motion.",
+  "crash_previous": "The app closed unexpectedly last time. Details are in error.log."
  }
 }

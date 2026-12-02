@@ -124,7 +124,7 @@ impl App {
         ui.add_space(14.0);
         let Some(info) = info else { return };
         if !info.found {
-            k::card(ui, 24.0, 16, None, |ui| {
+            k::card(ui, 24.0, theme::R_CARD, None, |ui| {
                 ui.set_width(ui.available_width());
                 ui.label(theme::text(t("active_empty_title"), 15.0, W::Semi, theme::TEXT));
                 ui.add(egui::Label::new(theme::muted(t("active_empty_desc"), 13.0)).wrap());
@@ -139,13 +139,13 @@ impl App {
         let path = info.files.get(kind).cloned().flatten();
         let original = info.originals.get(kind).copied().unwrap_or(false);
         let custom = path.is_some() && !original;
-        k::card(ui, 12.0, 16, custom.then(theme::accent), |ui| {
+        k::card(ui, 12.0, theme::R_CARD, custom.then(theme::accent), |ui| {
             ui.set_width(ui.available_width());
             // --- sahne
             let (stage, _) = ui.allocate_exact_size(vec2(ui.available_width(), 130.0), Sense::hover());
             let p = ui.painter();
-            p.rect_filled(stage, 12, if custom { theme::accent_faint() } else { argb(0x40, 0, 0, 0) });
-            p.rect_stroke(stage, 12, Stroke::new(1.0, theme::LINE), StrokeKind::Inside);
+            p.rect_filled(stage, theme::R_INNER, if custom { theme::accent_faint() } else { argb(0x40, 0, 0, 0) });
+            p.rect_stroke(stage, theme::R_INNER, Stroke::new(1.0, theme::LINE), StrokeKind::Inside);
             match path.as_ref().and_then(|pp| self.tex.file(ui.ctx(), pp, 256, true)) {
                 Some((tex, size)) => k::paint_fit(ui.painter(), tex, size, stage, Vec2::splat(96.0)),
                 None => crate::app::paint_center_text(ui, stage, "—", 22.0, theme::MUTED),
@@ -166,47 +166,52 @@ impl App {
         });
     }
 
-    /// Kart düğmeleri: özel imleç yoksa yalnızca "Seç" (tam genişlik); seçilince ortada
-    /// "Seç" daralır, solda "Düzenle", sağda "Kaldır" kayarak açılır.
+    /// Kart düğmeleri: özel imleç yoksa yalnızca "Seç" (tam genişlik). Seçilince "Seç" ortada
+    /// daralır; "Düzenle" ve "Kaldır" onun altından sola ve sağa süzülerek çıkar (yan düğmeler
+    /// "Seç"in kenarında kırpılır, böylece arkasından çıkıyormuş gibi görünür).
     fn card_actions(&mut self, ui: &mut Ui, kind: &str, custom: bool, path: Option<&std::path::PathBuf>) {
         let full = ui.available_width();
         let h = 30.0;
         let gap = 6.0;
-        let t_ = k::tween(ui, egui::Id::unique(("card-actions", kind)), if custom { 100.0 } else { 0.0 }, 14.0) / 100.0;
+        let t_ = k::tween(ui, egui::Id::unique(("card-actions", kind)), if custom { 100.0 } else { 0.0 }, 12.0) / 100.0;
         let third = (full - 2.0 * gap) / 3.0;
-        let pick_w = egui::lerp(full..=third, t_);
-        let side_w = ((full - pick_w - 2.0 * gap * t_) / 2.0).max(0.0);
         let (row, _) = ui.allocate_exact_size(vec2(full, h), Sense::hover());
-        let edit_r = Rect::from_min_size(row.min, vec2(side_w, h));
-        let pick_r = Rect::from_min_size(pos2(edit_r.right() + gap * t_, row.top()), vec2(pick_w, h));
-        let rem_r = Rect::from_min_size(pos2(pick_r.right() + gap * t_, row.top()), vec2(side_w, h));
+        let pick_w = egui::lerp(full..=third, t_);
+        let pick_r = Rect::from_center_size(row.center(), vec2(pick_w, h));
+        // Yan düğmeler sabit genişlikte; "Seç"in arkasındaki ortadan son yerlerine kayar.
+        let hidden_x = row.center().x - third / 2.0;
+        let edit_r = Rect::from_min_size(pos2(egui::lerp(hidden_x..=row.left(), t_), row.top()), vec2(third, h));
+        let rem_r = Rect::from_min_size(pos2(egui::lerp(hidden_x..=row.right() - third, t_), row.top()), vec2(third, h));
+        let edit_clip = Rect::from_min_max(row.min, pos2(pick_r.left() - gap * t_, row.bottom()));
+        let rem_clip = Rect::from_min_max(pos2(pick_r.right() + gap * t_, row.top()), row.max);
 
-        let button_at = |ui: &mut Ui, r: Rect, style: Btn, label: &str, alpha: f32| {
+        let button_at = |ui: &mut Ui, r: Rect, clip: Rect, style: Btn, label: &str, alpha: f32| {
             ui.scope_builder(egui::UiBuilder::new().max_rect(r), |ui| {
                 if alpha < 1.0 {
                     ui.multiply_opacity(alpha);
                 }
-                ui.set_clip_rect(r.intersect(ui.clip_rect()));
+                ui.set_clip_rect(clip.intersect(ui.clip_rect()));
                 k::button_ex(ui, style, None, label, None, r.size())
             })
             .inner
         };
 
-        if button_at(ui, pick_r, Btn::Small, &t("btn_pick"), 1.0).clicked() {
+        let show_sides = edit_clip.width() > 8.0;
+        let alpha = (t_ * 1.6).min(1.0);
+        let edit_clicked = show_sides && button_at(ui, edit_r, edit_clip, Btn::Small, &t("btn_edit"), alpha).clicked();
+        let rem_clicked = show_sides && button_at(ui, rem_r, rem_clip, Btn::Danger, &t("btn_remove"), alpha).clicked();
+        if button_at(ui, pick_r, row, Btn::Small, &t("btn_pick"), 1.0).clicked() {
             if let Some(file) = pick_image() {
                 editors::Editor::open(self, kind, &file, true);
             }
         }
-        if side_w < 12.0 {
-            return;
-        }
-        if button_at(ui, edit_r, Btn::Small, &t("btn_edit"), t_).clicked() {
+        if edit_clicked {
             match path {
                 Some(p) if p.is_file() => editors::Editor::open(self, kind, p, false),
                 _ => self.toast(t("cursor_edit_missing"), ToastKind::Error),
             }
         }
-        if button_at(ui, rem_r, Btn::Danger, &t("btn_remove"), t_).clicked() {
+        if rem_clicked {
             let name = cursor_name(kind);
             let kind = kind.to_string();
             self.confirm(tf("cursor_remove_confirm", &[("name", &name)]), move |_app| {

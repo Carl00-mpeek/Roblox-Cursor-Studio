@@ -186,6 +186,9 @@ pub enum ToastKind {
     Error,
 }
 
+/// "Sade" arkaplan: görsel yok, düz koyu zemin.
+pub const BG_NONE: &str = "none";
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum View {
     Home,
@@ -252,6 +255,14 @@ pub trait Dialog: Send {
         480.0
     }
     fn body(&mut self, ui: &mut Ui, app: &mut App) -> DlgResult;
+    /// Kaydırılan gövdenin altında sabit duran eylem satırı (uzun diyaloglarda düğmeler hep
+    /// görünür kalsın). `has_footer` true ise çağrılır.
+    fn has_footer(&self) -> bool {
+        false
+    }
+    fn footer(&mut self, _ui: &mut Ui, _app: &mut App) -> DlgResult {
+        DlgResult::Keep
+    }
 }
 
 #[derive(Default)]
@@ -304,6 +315,7 @@ impl App {
         let _ = CTX.set(ctx.clone());
         theme::install_fonts(&ctx);
         theme::install_style(&ctx);
+        k::set_reduced_motion(&ctx, config::with(|c| c.truthy("reduceMotion")));
         let rx = RX.lock().unwrap_or_else(|e| e.into_inner()).take().unwrap_or_else(|| channel().1);
         let logo = imaging::decode(config::LOGO_PNG)
             .ok()
@@ -341,6 +353,10 @@ impl App {
         };
         app.apply_background_from_config();
         app.refresh_status();
+        if crate::crash::take_previous().is_some() {
+            app.toast(t("crash_previous"), ToastKind::Error);
+        }
+        app.open_start_view();
         if let Some(p) = launch_pack {
             app.offer_external_pack(p);
         }
@@ -382,6 +398,33 @@ impl App {
         self.refresh_status();
     }
 
+    /// `RBXCS_START_VIEW` ortam değişkeniyle bir sayfa ya da diyalogla açılır (ekran görüntüsü
+    /// testleri için): `home`, `packs`, `anim`, `fonts`, `settings[:general|appearance|effects|automation]`,
+    /// `color` (renk değiştirici), `editor` (normal imleç düzenleyicisi).
+    fn open_start_view(&mut self) {
+        let Ok(v) = std::env::var("RBXCS_START_VIEW") else { return };
+        let (page, sub) = v.split_once(':').map_or((v.as_str(), ""), |(a, b)| (a, b));
+        match page {
+            "packs" => self.view = View::Packs,
+            "anim" => self.view = View::Anim,
+            "fonts" => self.view = View::Fonts,
+            "settings" => {
+                self.view = View::Settings;
+                if !sub.is_empty() {
+                    self.settings.tab = sub.to_string();
+                }
+            }
+            "color" => crate::editors::ColorChanger::open(self),
+            "editor" => {
+                let p = detector::current().and_then(|d| detector::cursor_path(&d, "arrow")).filter(|p| p.is_file());
+                if let Some(p) = p {
+                    crate::editors::Editor::open(self, "arrow", &p, false);
+                }
+            }
+            _ => {}
+        }
+    }
+
     pub fn navigate(&mut self, v: View) {
         if v != self.view {
             let dir = if v.order() > self.view.order() { 1.0 } else { -1.0 };
@@ -395,6 +438,10 @@ impl App {
     /// Sayfa geçişinin bu karedeki (yatay kayma, opaklık) değeri.
     fn page_transition(&mut self) -> (f32, f32) {
         let Some((start, dir)) = self.page_anim else { return (0.0, 1.0) };
+        if k::reduced_motion() {
+            self.page_anim = None;
+            return (0.0, 1.0);
+        }
         let t = start.elapsed().as_secs_f32() / PAGE_ANIM_SECS;
         if t >= 1.0 {
             self.page_anim = None;
@@ -408,6 +455,10 @@ impl App {
     /// Alt menü göstergesinin bu karedeki yeri. Sekme değişince eski yerden yenisine kayar;
     /// aynı sekmede düğme yeri değişirse (pencere boyutu, dil) bekletmeden oraya oturur.
     fn nav_indicator(&mut self, index: usize, to: Rect) -> Rect {
+        if k::reduced_motion() {
+            self.nav_anim = None;
+            return to;
+        }
         let now = Instant::now();
         let next = match self.nav_anim.take() {
             Some(a) if a.index == index => NavAnim { to, from: if a.to == to { a.from } else { to }, ..a },
@@ -459,6 +510,10 @@ impl App {
     pub fn apply_background_from_config(&mut self) {
         let list = Self::list_backgrounds();
         let chosen = config::get_str("background");
+        if chosen == BG_NONE {
+            self.bg = None;
+            return;
+        }
         let bg = list
             .iter()
             .find(|b| b.0 == chosen)
@@ -474,10 +529,12 @@ impl App {
     pub fn apply_background(&mut self, path: &std::path::Path) {
         let w = self.ctx.input(|i| i.viewport().monitor_size.map(|s| s.x).unwrap_or(1920.0)).clamp(1280.0, 2560.0) as u32;
         let path = path.to_path_buf();
+        let blur = config::with(|c| c.truthy("backgroundBlur"));
         spawn(
             {
                 let path = path.clone();
-                move || imaging::load_for_display(&path, w)
+                // Bulanık arkaplan küçük çözülüp bulanıklaştırılır; doku büyütülürken yumuşar.
+                move || if blur { imaging::load_for_display(&path, 480).map(|i| imaging::blurred(&i, 4.0)) } else { imaging::load_for_display(&path, w) }
             },
             move |app, img| {
                 if let Some(img) = img {
@@ -493,6 +550,11 @@ impl App {
         p.rect_filled(rect, 0, theme::WINDOW_BG);
         if let Some((_, tex)) = &self.bg {
             k::paint_fill(p, tex.id(), tex.size_vec2(), rect, 0);
+            // Kullanıcının karartma ayarı (0–100): okunurluk için görselin üstüne siyah perde.
+            let dim = config::with(|c| c.num_or("backgroundDim", 0.0)).clamp(0.0, 100.0);
+            if dim > 0.0 {
+                p.rect_filled(rect, 0, argb((dim * 2.2) as u8, 0, 0, 0));
+            }
         }
         p.rect_filled(rect, 0, argb(0x2E, 0, 0, 0));
         let stops = [(0.0, argb(0xC7, 0, 0, 0)), (0.30, argb(0x66, 0, 0, 0)), (0.55, argb(0x38, 0, 0, 0)), (1.0, argb(0xB8, 0, 0, 0))];
@@ -808,7 +870,7 @@ impl App {
         let frame = egui::Frame::new()
             .fill(theme::MODAL_BG)
             .stroke(Stroke::new(1.0, theme::LINE))
-            .corner_radius(18)
+            .corner_radius(theme::R_PANEL)
             .inner_margin(22)
             .shadow(egui::epaint::Shadow { offset: [0, 12], blur: 40, spread: 0, color: argb(0x99, 0, 0, 0) });
         let max_h = ctx.content_rect().height() - 60.0;
@@ -827,9 +889,10 @@ impl App {
             // Taşan içerik fark edilsin: kaydırma çubuğu gerektiğinde hep görünür.
             // Ortalanmış modal alanı başta ekranın yarısı kadar yükseklik verir; en küçük
             // kaydırma yüksekliği olmadan uzun diyaloglar gereksiz yere kaydırmalı açılır.
+            let footer_h = if d.has_footer() { 60.0 } else { 0.0 };
             egui::ScrollArea::vertical()
-                .max_height(max_h - 120.0)
-                .min_scrolled_height(max_h - 120.0)
+                .max_height(max_h - 120.0 - footer_h)
+                .min_scrolled_height(max_h - 120.0 - footer_h)
                 .auto_shrink([false, true])
                 .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded)
                 .show(ui, |ui| {
@@ -838,6 +901,11 @@ impl App {
                     close = true;
                 }
             });
+            if d.has_footer() {
+                if let DlgResult::Close = d.footer(ui, self) {
+                    close = true;
+                }
+            }
         });
         if !self.recording && ctx.input(|i| i.key_pressed(Key::Escape)) {
             close = true;

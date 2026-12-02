@@ -124,7 +124,7 @@ fn recolor_controls(ui: &mut Ui, id: &str, rc: &mut ci::Recolor) -> bool {
 }
 
 fn group(ui: &mut Ui, title: &str, right: impl FnOnce(&mut Ui), body: impl FnOnce(&mut Ui)) {
-    k::card(ui, 12.0, 12, None, |ui| {
+    k::card(ui, 12.0, theme::R_CARD, None, |ui| {
         ui.set_width(ui.available_width());
         ui.horizontal(|ui| {
             ui.label(theme::text(title, 13.0, W::Bold, theme::TEXT));
@@ -224,7 +224,7 @@ impl Editor {
         if let Some(tex) = &self.tex {
             ui.painter().image(tex.id(), stage, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
         }
-        ui.painter().rect_stroke(stage, 12, Stroke::new(1.0, theme::LINE), StrokeKind::Inside);
+        ui.painter().rect_stroke(stage, theme::R_INNER, Stroke::new(1.0, theme::LINE), StrokeKind::Inside);
         let resp = resp.on_hover_cursor(CursorIcon::Move);
         if resp.dragged() {
             let d = resp.drag_delta();
@@ -416,6 +416,12 @@ impl Dialog for Editor {
             ui.add_space(20.0);
             ui.vertical(|ui| self.right(ui, app));
         });
+        DlgResult::Keep
+    }
+    fn has_footer(&self) -> bool {
+        true
+    }
+    fn footer(&mut self, ui: &mut Ui, app: &mut App) -> DlgResult {
         let mut res = DlgResult::Keep;
         let busy = self.busy.load(Ordering::SeqCst);
         let mut save = false;
@@ -468,7 +474,7 @@ impl Dialog for ColorChanger {
         }
         let previews = self.previews.clone();
         k::uniform_grid(ui, &previews, previews.len().max(1), 8.0, |ui, _, (kind, tex)| {
-            k::card(ui, 8.0, 12, None, |ui| {
+            k::card(ui, 8.0, theme::R_CARD, None, |ui| {
                 ui.set_width(ui.available_width());
                 ui.vertical_centered(|ui| {
                     let (r, _) = ui.allocate_exact_size(Vec2::splat(64.0), Sense::hover());

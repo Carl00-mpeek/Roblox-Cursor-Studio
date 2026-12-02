@@ -46,10 +46,7 @@ impl Btn {
     }
 
     fn radius(self) -> u8 {
-        match self {
-            Btn::Nav(_) | Btn::Tab(_) => 12,
-            _ => 10,
-        }
+        theme::R_CONTROL
     }
 
     fn font_size(self) -> f32 {
@@ -238,7 +235,7 @@ pub fn panel<R>(ui: &mut Ui, padding: f32, add: impl FnOnce(&mut Ui) -> R) -> R 
     egui::Frame::new()
         .fill(glass_fill())
         .stroke(Stroke::new(1.0, theme::LINE))
-        .corner_radius(18)
+        .corner_radius(theme::R_PANEL)
         .inner_margin(padding)
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
@@ -288,7 +285,24 @@ pub fn switch(ui: &mut Ui, on: &mut bool) -> bool {
 
 /// Hedefe üstel yaklaşan değer (CarlUI `tween::to`): her karede kalan farkın bir kısmı
 /// kapanır; ilk görülen değer doğrudan hedefte başlar. Hareket sürerken yeniden çizim ister.
+static REDUCED_MOTION: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// "Animasyonları azalt": geçişler beklemeden son haline geçer. egui'nin kendi animasyonları
+/// (anahtar, açılır menü) için de süre sıfırlanır.
+pub fn set_reduced_motion(ctx: &egui::Context, on: bool) {
+    REDUCED_MOTION.store(on, std::sync::atomic::Ordering::Relaxed);
+    ctx.global_style_mut(|s| s.animation_time = if on { 0.0 } else { 1.0 / 12.0 });
+}
+
+pub fn reduced_motion() -> bool {
+    REDUCED_MOTION.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 pub fn tween(ui: &Ui, id: egui::Id, target: f32, speed: f32) -> f32 {
+    if reduced_motion() {
+        ui.ctx().data_mut(|d| d.insert_temp(id, target));
+        return target;
+    }
     let dt = ui.input(|i| i.stable_dt).clamp(0.0, 0.1);
     let cur = ui.ctx().data_mut(|d| *d.get_temp_mut_or(id, target));
     let next = if (target - cur).abs() < 0.5 { target } else { cur + (target - cur) * (1.0 - (-speed * dt).exp()) };

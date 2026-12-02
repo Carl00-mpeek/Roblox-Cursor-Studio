@@ -17,7 +17,8 @@ use crate::detector::{self, RobloxDir};
 use crate::json::{self, JObj};
 use crate::{bail, Result};
 use serde_json::Value;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+use std::sync::Mutex;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -146,6 +147,28 @@ fn ext_of(p: &Path) -> Option<String> {
 
 // ---------------------------------------------------------------- kütüphane
 
+/// Dosya → (boyut, değişme zamanı, geçerliyse font adı). Kütüphane sayfası her yenilendiğinde
+/// bütün fontları baştan okuyup doğrulamamak için; dosya değişince kayıt yenilenir.
+type FontCache = HashMap<PathBuf, (u64, Option<std::time::SystemTime>, Option<String>)>;
+static FONT_CACHE: Mutex<Option<FontCache>> = Mutex::new(None);
+
+fn cached_font_name(path: &Path) -> Option<String> {
+    let md = fs::metadata(path).ok()?;
+    let key = (md.len(), md.modified().ok());
+    let mut guard = FONT_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    let cache = guard.get_or_insert_with(HashMap::new);
+    if let Some((len, mtime, name)) = cache.get(path) {
+        if (*len, *mtime) == key {
+            return name.clone();
+        }
+    }
+    let name = fs::read(path).ok().filter(|b| validate_font(b).is_ok()).map(|buf| {
+        font_display_name(&buf).unwrap_or_else(|| path.file_stem().unwrap_or_default().to_string_lossy().into_owned())
+    });
+    cache.insert(path.to_path_buf(), (key.0, key.1, name.clone()));
+    name
+}
+
 pub fn list_fonts() -> Vec<FontInfo> {
     let Ok(rd) = fs::read_dir(library_dir()) else { return Vec::new() };
     let mut out: Vec<FontInfo> = rd
@@ -154,11 +177,7 @@ pub fn list_fonts() -> Vec<FontInfo> {
         .filter(|p| p.is_file() && ext_of(p).is_some())
         .filter_map(|path| {
             let file = path.file_name()?.to_string_lossy().into_owned();
-            let buf = fs::read(&path).ok()?;
-            if validate_font(&buf).is_err() {
-                return None;
-            }
-            let name = font_display_name(&buf).unwrap_or_else(|| path.file_stem().unwrap_or_default().to_string_lossy().into_owned());
+            let name = cached_font_name(&path)?;
             Some(FontInfo { file, path, name })
         })
         .collect();

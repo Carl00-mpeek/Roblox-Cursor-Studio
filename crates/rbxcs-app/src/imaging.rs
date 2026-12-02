@@ -95,6 +95,13 @@ pub fn load_for_display(path: &Path, max_side: u32) -> Option<RgbaImage> {
     Some(RgbaImage::from_raw(small.width() as usize, small.height() as usize, small.into_raw()))
 }
 
+/// Arkaplan için yumuşak bulanıklık.
+pub fn blurred(img: &RgbaImage, sigma: f32) -> RgbaImage {
+    let Some(buf) = image::RgbaImage::from_raw(img.w as u32, img.h as u32, img.px.clone()) else { return img.clone() };
+    let out = image::imageops::fast_blur(&buf, sigma);
+    RgbaImage::from_raw(out.width() as usize, out.height() as usize, out.into_raw())
+}
+
 // ---------- .cur / .ico ----------
 fn at(d: &[u8], i: i64) -> u8 {
     if i >= 0 && (i as usize) < d.len() { d[i as usize] } else { 0 }

@@ -463,7 +463,7 @@ impl App {
             ui.spacing_mut().item_spacing = vec2(10.0, 10.0);
             for item in &items {
                 ui.allocate_ui(vec2(160.0, 200.0), |ui| {
-                    k::card(ui, 12.0, 10, None, |ui| {
+                    k::card(ui, 12.0, theme::R_CARD, None, |ui| {
                         ui.set_width(136.0);
                         let (thumb, _) = ui.allocate_exact_size(vec2(136.0, 72.0), Sense::hover());
                         k::checker(ui.painter(), thumb, 6.0, 10);
@@ -523,13 +523,18 @@ impl App {
         section(ui, &t("settings_sec_theme"), |ui| {
             k::settings_row(ui, &t("ui_theme"), &t("ui_theme_desc"), |ui| {
                 ui.spacing_mut().item_spacing.x = 4.0;
-                for (name, pal) in theme::PALETTES.iter().rev() {
+                let system = theme::system_palette().map(|p| (theme::SYSTEM, p));
+                for (name, pal) in system.iter().chain(theme::PALETTES.iter().rev()) {
                     let (r, resp) = ui.allocate_exact_size(Vec2::splat(30.0), Sense::click());
                     let active = *name == theme::current_name();
                     k::vgradient_rounded(ui.painter(), r, 15.0, pal.accent, pal.lo);
                     let (w, c) = if active { (3.0, Color32::WHITE) } else { (1.0, argb(0x40, 0xFF, 0xFF, 0xFF)) };
                     ui.painter().circle_stroke(r.center(), 15.0 - w / 2.0, Stroke::new(w, c));
-                    let resp = resp.on_hover_text(*name).on_hover_cursor(egui::CursorIcon::PointingHand);
+                    if *name == theme::SYSTEM {
+                        crate::icons::paint(ui, "settings", r.shrink(8.0), Color32::WHITE);
+                    }
+                    let tip = if *name == theme::SYSTEM { t("theme_system") } else { (*name).to_string() };
+                    let resp = resp.on_hover_text(tip).on_hover_cursor(egui::CursorIcon::PointingHand);
                     if resp.clicked() {
                         theme::apply(name);
                         theme::refresh_accent(ui.ctx());
@@ -540,7 +545,38 @@ impl App {
             });
         });
         ui.add_space(14.0);
+        section(ui, &t("settings_sec_motion"), |ui| {
+            k::settings_row(ui, &t("reduce_motion"), &t("reduce_motion_desc"), |ui| {
+                let mut on = cfg_bool("reduceMotion", false);
+                if k::switch(ui, &mut on) {
+                    config::set_key("reduceMotion", Value::Bool(on));
+                    k::set_reduced_motion(ui.ctx(), on);
+                }
+            });
+        });
+        ui.add_space(14.0);
         section(ui, &t("backgrounds"), |ui| {
+            if config::get_str("background") != app::BG_NONE {
+                k::settings_row(ui, &t("background_dim"), &t("background_dim_desc"), |ui| {
+                    let mut dim = config::with(|c| c.num_or("backgroundDim", 0.0)).clamp(0.0, 100.0);
+                    let r = k::slider(ui, &mut dim, 0.0..=100.0, 5.0, 220.0);
+                    if r.changed() {
+                        config::with(|c| {
+                            c.insert("backgroundDim".into(), json::num(dim.round()));
+                        });
+                    }
+                    if r.drag_stopped() || r.lost_focus() {
+                        config::save();
+                    }
+                });
+                k::settings_row(ui, &t("background_blur"), &t("background_blur_desc"), |ui| {
+                    let mut on = cfg_bool("backgroundBlur", false);
+                    if k::switch(ui, &mut on) {
+                        config::set_key("backgroundBlur", Value::Bool(on));
+                        self.apply_background_from_config();
+                    }
+                });
+            }
             ui.add_space(12.0);
             self.backgrounds_grid(ui);
             ui.add_space(8.0);
@@ -578,16 +614,32 @@ impl App {
         let list = Self::list_backgrounds();
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(14.0, 14.0);
+            // Sade: görselsiz düz koyu zemin.
+            {
+                let (r, resp) = ui.allocate_exact_size(vec2(220.0, 124.0), Sense::click());
+                let is_sel = selected == app::BG_NONE;
+                ui.painter().rect_filled(r, theme::R_CARD, theme::WINDOW_BG);
+                ui.painter().text(r.center(), Align2::CENTER_CENTER, t("background_none"), theme::font(14.0, W::Semi), theme::MUTED);
+                let (w, c) = if is_sel { (3.0, theme::accent()) } else { (1.0, theme::LINE) };
+                ui.painter().rect_stroke(r, theme::R_CARD, Stroke::new(w, c), StrokeKind::Inside);
+                if is_sel {
+                    k::paint_icon_chip(ui, r.right_top() + vec2(-8.0, 8.0), Align2::RIGHT_TOP, "check", theme::accent(), 26.0);
+                }
+                if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() && !is_sel {
+                    config::set_key("background", Value::String(app::BG_NONE.into()));
+                    self.apply_background_from_config();
+                }
+            }
             for (file, path, src) in list {
                 let (r, resp) = ui.allocate_exact_size(vec2(220.0, 124.0), Sense::click());
                 let is_sel = file == selected;
                 if let Some((tex, size)) = self.tex.file(ui.ctx(), &path, 240, false) {
-                    k::paint_fill(ui.painter(), tex, size, r, 14);
+                    k::paint_fill(ui.painter(), tex, size, r, theme::R_CARD);
                 } else {
-                    ui.painter().rect_filled(r, 14, theme::CARD);
+                    ui.painter().rect_filled(r, theme::R_CARD, theme::CARD);
                 }
                 let (w, c) = if is_sel { (3.0, theme::accent()) } else { (1.0, theme::LINE) };
-                ui.painter().rect_stroke(r, 14, Stroke::new(w, c), StrokeKind::Inside);
+                ui.painter().rect_stroke(r, theme::R_CARD, Stroke::new(w, c), StrokeKind::Inside);
                 if is_sel {
                     k::paint_icon_chip(ui, r.right_top() + vec2(-8.0, 8.0), Align2::RIGHT_TOP, "check", theme::accent(), 26.0);
                 }
@@ -818,6 +870,7 @@ impl App {
         click_sound::set_volume(json::to_number(cfg.get("clickSoundVolume"), 0.6));
         click_sound::reload_custom();
         theme::apply(&config::theme());
+        k::set_reduced_motion(&self.ctx, cfg.truthy("reduceMotion"));
         theme::refresh_accent(&self.ctx);
         self.apply_background_from_config();
         self.ok(t("backup_imported"));
@@ -850,7 +903,7 @@ fn section(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui)) {
     egui::Frame::new()
         .fill(k::glass_fill())
         .stroke(Stroke::new(1.0, theme::LINE))
-        .corner_radius(22)
+        .corner_radius(theme::R_PANEL)
         .inner_margin(egui::Margin { left: 22, right: 22, top: 18, bottom: 6 })
         .show(ui, |ui| {
             ui.set_width(ui.available_width());

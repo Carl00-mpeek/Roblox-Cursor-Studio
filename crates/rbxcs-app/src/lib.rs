@@ -1,4 +1,5 @@
 pub mod app;
+pub mod crash;
 pub mod dialogs;
 pub mod editors;
 pub mod icons;
