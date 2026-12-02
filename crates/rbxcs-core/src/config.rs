@@ -130,8 +130,15 @@ pub fn now_ms() -> f64 {
     chrono::Utc::now().timestamp_millis() as f64
 }
 
+/// error.log bu boyutu aşınca `error.old.log` olarak döndürülür (en fazla ~2 × 1 MB disk).
+const MAX_LOG_BYTES: u64 = 1024 * 1024;
+
 pub fn log_error(text: &str) {
     let _g = LOG_GATE.lock().unwrap_or_else(|e| e.into_inner());
+    let log = &paths().error_log;
+    if fs::metadata(log).is_ok_and(|m| m.len() > MAX_LOG_BYTES) {
+        let _ = fs::rename(log, log.with_file_name("error.old.log"));
+    }
     let line = format!("[{}] {text}\n", now_iso());
     if let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).open(&paths().error_log) {
         let _ = f.write_all(line.as_bytes());

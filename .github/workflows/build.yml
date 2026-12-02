@@ -1,7 +1,7 @@
 name: Derle ve yayınla
 # Windows sunucusunda Rust uygulamasını derler, testleri çalıştırır; taşınabilir exe ve Setup (kurulum) üretir.
-#  1) "v" ile başlayan bir tag push'layınca (örn. v6.1.0) Setup, Portable ve SHA256SUMS.txt bir GitHub
-#     Release'e eklenir; SHA-256 özetleri sürüm notlarına da tablo olarak yazılır.
+#  1) "v" ile başlayan bir tag push'layınca (örn. v6.1.0) Setup, Portable, SHA256SUMS.txt ve (secret
+#     tanımlıysa) imzası SHA256SUMS.txt.sig bir GitHub Release'e eklenir; SHA-256 özetleri sürüm notlarına da tablo olarak yazılır.
 #     Tag, kök Cargo.toml içindeki [workspace.package] version ile başlamalı (v6.1.0 <-> 6.1.0);
 #     sonuna _hotfix, -beta gibi ek gelebilir.
 #     Örnek:  git tag v6.1.0 && git push origin v6.1.0
@@ -94,6 +94,20 @@ jobs:
           }
           if (@($lines).Count -ne 2) { throw 'Setup ve Portable exe bekleniyordu' }
           $lines | Set-Content out/SHA256SUMS.txt -Encoding utf8
+      - name: SHA256SUMS.txt'yi imzala (güncelleme doğrulaması)
+        # Uygulamadaki UPDATE_PUBLIC_KEY tanımlıysa güncelleyici yalnızca bu imzayla doğrulanan
+        # özetleri kabul eder. Özel anahtar yalnızca tag derlemelerinde kullanılır.
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          RBXCS_UPDATE_SIGNING_KEY: ${{ secrets.RBXCS_UPDATE_SIGNING_KEY }}
+        run: |
+          if (-not $env:RBXCS_UPDATE_SIGNING_KEY) {
+            Write-Host '::warning::RBXCS_UPDATE_SIGNING_KEY secret tanımlı değil; Release imzasız yayınlanıyor. UPDATE_PUBLIC_KEY tanımlı sürümler bu güncellemeyi yüklemez.'
+            exit 0
+          }
+          cargo run --locked -p rbxcs-sign -- sign out/SHA256SUMS.txt
+          if ($LASTEXITCODE -ne 0) { throw 'SHA256SUMS.txt imzalanamadı' }
       - name: Artifact olarak yükle
         uses: actions/upload-artifact@v4
         with:

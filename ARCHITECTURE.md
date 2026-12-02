@@ -61,6 +61,29 @@ artifact olarak üretir; `v*` tag'lerinde `RBX Cursor Studio Portable <sürüm>.
 bir Release'e ekler (uygulamanın güncelleme denetleyicisi kurulum türüne göre bu adları arar).
 Sürüm numarası kök `Cargo.toml` içindeki `[workspace.package] version` alanıdır.
 
+### Güncelleme imzası
+
+Uygulama içi güncelleyici exe'yi yalnızca SHA-256 özeti tutarsa çalıştırır. Özetin kaynağı
+`crates/rbxcs-native/src/updates.rs` içindeki `UPDATE_PUBLIC_KEY` sabitine bağlıdır:
+
+- **Tanımlıysa:** Release'teki `SHA256SUMS.txt`, CI'ın Ed25519 ile ürettiği `SHA256SUMS.txt.sig`
+  imzasıyla doğrulanır; özet yalnızca bu imzalı dosyadan (ve o sürümün dosya adından) alınır.
+  GitHub hesabı ya da Release ele geçirilse bile özel anahtar olmadan sahte exe kabul edilmez.
+  İmzası olmayan Release'ler güncelleme olarak **yüklenmez**.
+- **Boşsa:** GitHub'ın `digest` alanı ya da sürüm notlarındaki tablo kullanılır (yalnızca aktarım
+  bütünlüğü).
+
+Kurulum (bir kez):
+
+1. `cargo run -p rbxcs-sign -- keygen` — bir anahtar çifti yazdırır (kendi bilgisayarınızda çalıştırın).
+2. Özel anahtarı GitHub'da **Settings → Secrets and variables → Actions** altında
+   `RBXCS_UPDATE_SIGNING_KEY` adıyla kaydedin; başka hiçbir yere koymayın.
+3. Açık anahtarı `UPDATE_PUBLIC_KEY` sabitine yazıp yeni bir sürüm yayınlayın. Bu sürümden sonraki
+   tüm Release'ler imzalı olmalıdır (iş akışı secret tanımlıysa tag derlemelerinde otomatik imzalar).
+
+Özel anahtar kaybolursa yeni anahtarla yayınlanan sürüme eski sürümler otomatik güncellenemez;
+kullanıcıların yeni sürümü bir kez elle indirmesi gerekir.
+
 ## Testler
 
 ```bash
@@ -97,7 +120,8 @@ crates/
     discord.rs            Discord Rich Presence
     hotkeys.rs, tray.rs   global kısayollar, tepsi simgesi
     system.rs             tek örnek, başlangıçta aç, dosya ilişkilendirme
-    updates.rs, http.rs   güncelleme kontrolü ve doğrulanmış indirme (WinHTTP)
+    updates.rs, http.rs   güncelleme kontrolü ve doğrulanmış (imzalı) indirme (WinHTTP)
+  rbxcs-sign/             SHA256SUMS.txt imzalama aracı (CI) ve anahtar üretimi
   rbxcs-app/              egui arayüzü ve giriş noktası
     main.rs               tek örnek, servislerin başlatılması, ana pencere
     app.rs                pencere iskeleti, gezinme, bildirimler, modal yönetimi

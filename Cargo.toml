@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/rbxcs-core", "crates/rbxcs-native", "crates/rbxcs-app"]
+members = ["crates/rbxcs-core", "crates/rbxcs-native", "crates/rbxcs-app", "crates/rbxcs-sign"]
 
 [workspace.package]
 version = "6.1.0"

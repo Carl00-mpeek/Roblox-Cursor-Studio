@@ -12,6 +12,7 @@ use std::sync::{OnceLock, RwLock};
 use rbxcs_core::{config, detector, Error, Result};
 
 const MAX_PIXELS: u64 = 64 * 1024 * 1024;
+const MAX_SIDE: u32 = 16384;
 
 /// Düz alfalı RGBA görüntü (satır başına w*4 bayt).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -63,7 +64,16 @@ pub fn load_file(path: &Path) -> Result<RgbaImage> {
 
 /// png, jpg, bmp, gif, webp... çözer; düz RGBA döndürür.
 pub fn decode(data: &[u8]) -> Result<RgbaImage> {
-    let img = image::load_from_memory(data).map_err(|e| Error::new(format!("Görsel çözülemedi: {e}")))?;
+    let err = |e: &dyn std::fmt::Display| Error::new(format!("Görsel çözülemedi: {e}"));
+    // Sınırlar çözmeden ÖNCE uygulanır: başlığında devasa boyut yazan küçük bir dosya
+    // (sıkıştırma bombası) yüzlerce MB bellek ayıramaz.
+    let mut reader = image::ImageReader::new(std::io::Cursor::new(data)).with_guessed_format().map_err(|e| err(&e))?;
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(MAX_SIDE);
+    limits.max_image_height = Some(MAX_SIDE);
+    limits.max_alloc = Some(MAX_PIXELS * 4);
+    reader.limits(limits);
+    let img = reader.decode().map_err(|e| err(&e))?;
     let (w, h) = (img.width() as u64, img.height() as u64);
     if w == 0 || h == 0 || w * h > MAX_PIXELS {
         return Err(Error::new("Geçersiz görsel boyutu"));

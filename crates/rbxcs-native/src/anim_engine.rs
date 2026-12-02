@@ -18,6 +18,8 @@
 use std::collections::HashMap;
 use std::ffi::c_void;
 use std::fs;
+use std::io::Write;
+use std::os::windows::fs::OpenOptionsExt;
 use std::path::Path;
 use std::ptr::null_mut;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU64, Ordering::SeqCst};
@@ -85,12 +87,14 @@ impl Default for AnimSettings {
 
 struct Frame {
     cursor: HCURSOR,
-    duration_ms: f64,
 }
 
 struct StateAnim {
     frames: Vec<Frame>,
+    /// Oynatma adımları: kare indeksi ve o adımın süresi (ms). ANI biçiminde `rate` değerleri
+    /// `seq ` varsa adım başına, yoksa kare başına verilir; ikisi de adım listesine çevrilir.
     play_order: Vec<usize>,
+    step_ms: Vec<f64>,
     native_w: i32,
     native_h: i32,
     hot_x: i32,
@@ -104,7 +108,7 @@ unsafe impl Send for StateAnim {}
 
 impl StateAnim {
     fn new(s: AnimSettings) -> Self {
-        StateAnim { frames: Vec::new(), play_order: Vec::new(), native_w: 32, native_h: 32, hot_x: 0, hot_y: 0, loaded: false, s }
+        StateAnim { frames: Vec::new(), play_order: Vec::new(), step_ms: Vec::new(), native_w: 32, native_h: 32, hot_x: 0, hot_y: 0, loaded: false, s }
     }
 
     fn clear(&mut self) {
@@ -114,11 +118,12 @@ impl StateAnim {
             }
         }
         self.play_order.clear();
+        self.step_ms.clear();
         self.loaded = false;
     }
 
     fn ready(&self) -> bool {
-        self.loaded && !self.frames.is_empty()
+        self.loaded && !self.frames.is_empty() && !self.play_order.is_empty() && self.play_order.len() == self.step_ms.len()
     }
 }
 
@@ -478,7 +483,7 @@ fn run_loop(inner: &Inner) {
             if anim.ready() && !ctx.suppress && (inner.overlay_enabled.load(SeqCst) || in_preview) {
                 let order_len = anim.play_order.len();
                 let mut idx = anim.play_order[frame_cursor % order_len];
-                let base_ms = if anim.s.fps > 0 { 1000.0 / anim.s.fps as f64 } else { anim.frames[idx].duration_ms };
+                let base_ms = if anim.s.fps > 0 { 1000.0 / anim.s.fps as f64 } else { anim.step_ms[frame_cursor % order_len] };
                 let speed = if anim.s.speed > 0.005 { anim.s.speed } else { 1.0 };
                 let frame_ms = (base_ms / speed).max(1.0);
                 if now - last_frame_tick >= frame_ms {
@@ -723,6 +728,11 @@ fn parse_ani(buf: &[u8], settings: AnimSettings) -> Result<StateAnim> {
     if buf.len() < 12 || ascii(buf, 0, 4) != b"RIFF" || ascii(buf, 8, 4) != b"ACON" {
         bail!("Geçersiz ANI (RIFF/ACON değil).");
     }
+    // Kaynağı ne olursa olsun (paket ya da elle seçilen dosya) yapısal olarak tutarsız bir
+    // dosya Windows'un imleç yükleyicisine hiç verilmez.
+    if !rbxcs_core::pack_format::is_valid_ani_structure(buf) {
+        bail!("Geçersiz ya da bozuk ANI dosyası.");
+    }
     let len = buf.len() as u64;
     let (mut jif_rate, mut flags, mut cx, mut cy) = (0u32, 0u32, 0u32, 0u32);
     let mut rate = Vec::new();
@@ -773,13 +783,15 @@ fn parse_ani(buf: &[u8], settings: AnimSettings) -> Result<StateAnim> {
     }
 
     let mut out = StateAnim::new(settings);
-    for (i, &(off, n)) in icons.iter().enumerate() {
-        let Some(lc) = load_cursor_from_bytes(&buf[off..off + n]) else { continue };
-        let mut jiffies = rate.get(i).copied().unwrap_or(jif_rate);
-        if jiffies == 0 {
-            jiffies = 4;
-        }
-        out.frames.push(Frame { cursor: lc.cursor, duration_ms: jiffies as f64 * 1000.0 / 60.0 });
+    // ANI kare indeksi → yüklenen kare indeksi (yüklenemeyen kareler atlanır; indeksler kaymasın).
+    let mut frame_of: Vec<Option<usize>> = Vec::with_capacity(icons.len());
+    for &(off, n) in &icons {
+        let Some(lc) = load_cursor_from_bytes(&buf[off..off + n]) else {
+            frame_of.push(None);
+            continue;
+        };
+        frame_of.push(Some(out.frames.len()));
+        out.frames.push(Frame { cursor: lc.cursor });
         if out.frames.len() == 1 {
             out.hot_x = lc.hot_x;
             out.hot_y = lc.hot_y;
@@ -795,12 +807,35 @@ fn parse_ani(buf: &[u8], settings: AnimSettings) -> Result<StateAnim> {
     if out.frames.is_empty() {
         bail!("Hiçbir kare yüklenemedi (bozuk/desteklenmeyen .ani).");
     }
-    out.play_order = seq.iter().map(|&i| i as usize).filter(|&i| i < out.frames.len()).collect();
+    let (order, steps) = build_steps(&frame_of, &seq, &rate, jif_rate);
+    out.play_order = order;
+    out.step_ms = steps;
     if out.play_order.is_empty() {
+        let ms = jiffies_to_ms(jif_rate);
         out.play_order = (0..out.frames.len()).collect();
+        out.step_ms = vec![ms; out.frames.len()];
     }
     out.loaded = true;
     Ok(out)
+}
+
+fn jiffies_to_ms(j: u32) -> f64 {
+    (if j == 0 { 4 } else { j }) as f64 * 1000.0 / 60.0
+}
+
+/// Oynatma adımlarını kurar. `seq ` varsa adımlar onun sırasıdır, yoksa kareler sırayla oynar.
+/// `rate[k]` k. ADIMIN süresidir (yoksa `anih` içindeki varsayılan). Yüklenemeyen ya da aralık
+/// dışı kareye giden adımlar atlanır.
+fn build_steps(frame_of: &[Option<usize>], seq: &[u32], rate: &[u32], default_jiffies: u32) -> (Vec<usize>, Vec<f64>) {
+    let ani_indices: Vec<usize> = if seq.is_empty() { (0..frame_of.len()).collect() } else { seq.iter().map(|&i| i as usize).collect() };
+    let mut order = Vec::new();
+    let mut steps = Vec::new();
+    for (k, i) in ani_indices.into_iter().enumerate() {
+        let Some(Some(f)) = frame_of.get(i) else { continue };
+        order.push(*f);
+        steps.push(jiffies_to_ms(rate.get(k).copied().unwrap_or(default_jiffies)));
+    }
+    (order, steps)
 }
 
 struct LoadedCursor {
@@ -810,6 +845,8 @@ struct LoadedCursor {
     w: i32,
     h: i32,
 }
+
+const FILE_SHARE_READ: u32 = 0x1;
 
 fn temp_cursor_path() -> std::path::PathBuf {
     static COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -821,8 +858,16 @@ fn temp_cursor_path() -> std::path::PathBuf {
 
 /// Bir .ico/.cur bayt bloğunu gerçek Win32 yükleyicisiyle HCURSOR'a çevirir.
 fn load_cursor_from_bytes(data: &[u8]) -> Option<LoadedCursor> {
+    // `create_new`: önceden yerleştirilmiş bir dosya/bağlantı yeniden kullanılmaz. Yazarken
+    // başka süreçlerin yazmasına/silmesine izin verilmez.
     let tmp = temp_cursor_path();
-    if fs::write(&tmp, data).is_err() {
+    let written = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .share_mode(FILE_SHARE_READ)
+        .open(&tmp)
+        .and_then(|mut f| f.write_all(data));
+    if written.is_err() {
         return None;
     }
     let wp = wide_path(&tmp);
@@ -930,6 +975,23 @@ mod tests {
     }
 
     #[test]
+    fn steps_follow_seq_and_skip_broken_frames() {
+        // 3 ANI karesi; 1. kare yüklenemedi → yüklenen indeksler 0, -, 1
+        let frame_of = [Some(0), None, Some(1)];
+        // seq yok: rate kare başına; bozuk kare atlanır ama süreler doğru kareye kalır
+        let (o, s) = build_steps(&frame_of, &[], &[6, 12, 18], 3);
+        assert_eq!(o, vec![0, 1]);
+        assert_eq!(s, vec![100.0, 300.0]);
+        // seq var: rate ADIM başına
+        let (o, s) = build_steps(&frame_of, &[2, 0, 1, 2, 9], &[60, 30, 6, 0], 6);
+        assert_eq!(o, vec![1, 0, 1]);
+        assert_eq!(s, vec![1000.0, 500.0, 1000.0 * 4.0 / 60.0]);
+        // rate yok: varsayılan
+        let (_, s) = build_steps(&frame_of, &[0], &[], 0);
+        assert_eq!(s, vec![1000.0 * 4.0 / 60.0]);
+    }
+
+    #[test]
     fn rejects_non_ani() {
         assert!(parse_ani(b"RIFF\0\0\0\0WAVEfmt ", AnimSettings::default()).is_err());
         assert!(parse_ani(b"RIFF\x04\0\0\0ACON", AnimSettings::default()).is_err());
@@ -991,7 +1053,7 @@ mod tests {
         assert_eq!(a.frames.len(), 2);
         assert_eq!((a.native_w, a.native_h, a.hot_x, a.hot_y), (32, 32, 3, 4));
         assert_eq!(a.play_order, vec![1, 1]); // 7 aralık dışı → atlanır
-        assert!((a.frames[0].duration_ms - 5000.0 / 60.0).abs() < 1e-9);
+        assert!(a.step_ms.iter().all(|ms| (ms - 5000.0 / 60.0).abs() < 1e-9));
         // Dönüştürülmüş kare 32 bit renkli bitmap taşımalı ve opak kırmızı çizilmeli.
         let px = render_on(a.frames[0].cursor, 32, 32, 0xFF00_FF00).unwrap();
         assert!(px.iter().all(|&p| p & 0xFF_FFFF == 0xFF_0000), "piksel: {:08x}", px[0]);

@@ -163,9 +163,23 @@ fn is_path_char(c: char) -> bool {
     matches!(c, '\\' | '/' | ':' | '*' | '?' | '"' | '<' | '>' | '|')
 }
 
+/// Kullanıcının yazdığı paket adını klasör adına çevirir. `.`/`..` (paket klasörünün kendisi ya da
+/// üst klasörü), Windows'un sessizce kırptığı sondaki nokta/boşluklar, kontrol karakterleri ve
+/// ayrılmış adlar (CON, NUL, COM1...) reddedilir; aksi halde kaydetme var olan bir klasörü silebilir.
 fn safe_pack_name(name: &str) -> Result<String> {
-    let safe = replace_chars(name, is_path_char).trim().to_owned();
-    if safe.is_empty() {
+    let safe = replace_chars(name, |c| is_path_char(c) || (c as u32) < 0x20);
+    let safe = safe.trim().trim_end_matches(['.', ' ']).to_owned();
+    if safe.is_empty() || safe.chars().all(|c| c == '.') {
+        bail!("Geçersiz paket adı.");
+    }
+    if safe.encode_utf16().count() > 100 {
+        bail!("Paket adı çok uzun (en fazla 100 karakter).");
+    }
+    let stem = safe.split('.').next().unwrap_or("").trim_end();
+    if pack_format::is_reserved_win_name(stem) {
+        bail!("Bu ad Windows tarafından ayrılmış; başka bir paket adı seçin.");
+    }
+    if safe.starts_with("__tmp_apply__") || safe.starts_with('.') {
         bail!("Geçersiz paket adı.");
     }
     Ok(safe)
@@ -190,8 +204,9 @@ fn unique_suffix() -> String {
 
 fn copy_sources_to_pack(name: &str, resolver: impl Fn(&str, &str) -> Option<PathBuf>) -> Result<String> {
     let safe = safe_pack_name(name)?;
-    let dst = paths().packs.join(&safe);
-    let temp = paths().packs.join(format!(".{safe}.tmp-{}", unique_suffix()));
+    // Hedef her zaman paket klasörünün İÇİNDE olmalı (aşağıda remove_dir_all çağrılıyor).
+    let dst = resolve_inside(&paths().packs, &[&safe])?;
+    let temp = resolve_inside(&paths().packs, &[&format!(".{safe}.tmp-{}", unique_suffix())])?;
     let run = || -> Result<String> {
         fs::create_dir_all(&temp)?;
         let mut copied = 0;
@@ -357,8 +372,50 @@ pub fn apply_pack_instant(name: &str, keep_as_last_pack: bool) -> Result<ApplyRe
     })
 }
 
+/// Kaydedilmeden uygulanan animasyonlu paketin `.ani` dosyalarının kalıcı yeri
+/// (`<veri>/anim/external-pack`). Animasyon yapılandırması bu dosyaların mutlak yolunu sakladığı
+/// için geçici paket klasöründe bırakılamazlar: klasör silinince uygulama yeniden açıldığında
+/// animasyon yüklenemez ve Roblox'ta boş (görünmez) imleç kalırdı.
+pub fn external_anim_dir() -> PathBuf {
+    paths().base.join("anim").join("external-pack")
+}
+
+/// Geçici paketin `anim/*.ani` dosyalarını ve pack-meta.json'unu `external_anim_dir()` altına
+/// taşır (eskisinin yerine). Yeni klasörü döndürür.
+fn persist_external_anim(src_dir: &Path) -> Result<PathBuf> {
+    let dst = external_anim_dir();
+    let parent = dst.parent().expect("anim klasörü");
+    let staging = parent.join(format!(".external-pack.tmp-{}", unique_suffix()));
+    let run = || -> Result<()> {
+        fs::create_dir_all(staging.join("anim"))?;
+        for e in fs::read_dir(src_dir.join("anim"))?.flatten() {
+            let p = e.path();
+            let is_ani = p.extension().is_some_and(|x| x.eq_ignore_ascii_case("ani"));
+            if p.is_file() && is_ani {
+                if let Some(f) = p.file_name() {
+                    fs::copy(&p, staging.join("anim").join(f))?;
+                }
+            }
+        }
+        if meta_path(src_dir).is_file() {
+            fs::copy(meta_path(src_dir), meta_path(&staging))?;
+        }
+        if dst.is_dir() {
+            fs::remove_dir_all(&dst)?;
+        }
+        fs::rename(&staging, &dst)?;
+        Ok(())
+    };
+    let r = run();
+    if staging.is_dir() {
+        let _ = fs::remove_dir_all(&staging);
+    }
+    r.map(|_| dst)
+}
+
 /// `.rbxcursor` içeriğini kalıcı paket olarak kaydetmeden Roblox'a uygular. Paket animasyonluysa
-/// `apply_anim` geçici paket klasörü henüz silinmeden çağrılır (`.ani` atamalarını uygulamak için).
+/// `.ani` dosyaları önce kalıcı bir klasöre (`external_anim_dir`) kopyalanır, sonra `apply_anim`
+/// o klasörü gösteren sonuçla çağrılır.
 pub fn apply_pack_from_buffer(
     buf: &[u8],
     suggested_name: &str,
@@ -366,8 +423,9 @@ pub fn apply_pack_from_buffer(
 ) -> Result<ApplyResult> {
     let temp_base = format!("__tmp_apply__{}", chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0));
     let imported = import_pack_from_buffer(buf, &temp_base)?;
-    let r = apply_pack_instant(&imported.name, false).and_then(|res| {
+    let r = apply_pack_instant(&imported.name, false).and_then(|mut res| {
         if res.animated {
+            res.dir = persist_external_anim(&res.dir)?;
             apply_anim(&res)?;
         }
         Ok(res)
@@ -633,6 +691,19 @@ pub fn scheduler_start(on_applied: AppliedCallback) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pack_names_cannot_escape_or_alias() {
+        for bad in ["", " ", ".", "..", " .. ", "...", "CON", "nul.txt", "com1", ".gizli", "__tmp_apply__1"] {
+            assert!(safe_pack_name(bad).is_err(), "{bad:?}");
+        }
+        assert_eq!(safe_pack_name("abc. ").unwrap(), "abc");
+        assert_eq!(safe_pack_name("a/b").unwrap(), "a_b");
+        assert_eq!(safe_pack_name("a/..").unwrap(), "a_");
+        assert_eq!(safe_pack_name("x\u{1}y").unwrap(), "x_y");
+        assert_eq!(safe_pack_name("Mavi Paket 2").unwrap(), "Mavi Paket 2");
+        assert_eq!(safe_pack_name("console").unwrap(), "console");
+    }
 
     #[test]
     fn resolve_inside_rejects_escape() {
