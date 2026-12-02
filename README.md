@@ -146,7 +146,7 @@ The app isn't signed yet. Once you own a code-signing certificate, sign the buil
 
 RBX Cursor Studio is free. Your support helps keep updates and new features coming.
 
-[☕ Buy me a coffee](https://buymeacoffee.com/rbxcursor)
+[☕ Buy me a coffee](https://buymeacoffee.com/carl00)
 
 ---
 

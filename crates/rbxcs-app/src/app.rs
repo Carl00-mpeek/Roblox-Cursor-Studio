@@ -622,7 +622,7 @@ impl App {
                 }
                 ui.add_space(14.0);
                 if k::icon_button(ui, Btn::Donate, "coffee", &t("donate")).on_hover_text(t("donate_tooltip")).clicked() {
-                    open_url("https://buymeacoffee.com/rbxcursor");
+                    open_url("https://buymeacoffee.com/carl00");
                 }
                 ui.add_space(6.0);
                 if k::icon_button(ui, Btn::Discord, "discord", &t("discord_join")).on_hover_text(t("discord_join_tooltip")).clicked() {

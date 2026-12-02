@@ -119,7 +119,7 @@ pub fn font_display_name(buf: &[u8]) -> Option<String> {
         let Some(raw) = t.get(str_off + soff..str_off + soff + slen) else { continue };
         let s = match platform {
             0 | 3 => {
-                let units: Vec<u16> = raw.chunks_exact(2).map(|c| u16::from_be_bytes([c[0], c[1]])).collect();
+                let units: Vec<u16> = raw.as_chunks::<2>().0.iter().map(|c| u16::from_be_bytes(*c)).collect();
                 String::from_utf16_lossy(&units)
             }
             1 => raw.iter().map(|&b| if b.is_ascii() { b as char } else { '?' }).collect(),

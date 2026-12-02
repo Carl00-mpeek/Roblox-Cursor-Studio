@@ -151,7 +151,7 @@ Uygulama henüz imzalı değil. Bir kod imzalama sertifikan olunca derlenen exe'
 
 RBX Cursor Studio ücretsiz. Desteğin güncellemelerin ve yeni özelliklerin devam etmesine yardım eder.
 
-[☕ Bana bir kahve ısmarla](https://buymeacoffee.com/rbxcursor)
+[☕ Bana bir kahve ısmarla](https://buymeacoffee.com/carl00)
 
 ---
 
