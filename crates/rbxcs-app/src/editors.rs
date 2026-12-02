@@ -109,13 +109,17 @@ fn recolor_controls(ui: &mut Ui, id: &str, rc: &mut ci::Recolor) -> bool {
         }
     }
     ui.add_space(10.0);
-    let pct = (rc.strength * 100.0).round() as i32;
-    ui.label(theme::muted(crate::loc::tf("recolor_strength", &[("n", &pct)]), 12.0));
-    let mut st = rc.strength * 100.0;
-    if k::slider(ui, &mut st, 0.0..=100.0, 5.0, w).changed() {
-        rc.strength = st / 100.0;
-        changed = true;
-    }
+    // Güç: etiket, kaydırıcı ve değer tek satırda.
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 10.0;
+        ui.label(theme::muted(t("recolor_strength"), 12.0));
+        let mut st = rc.strength * 100.0;
+        if k::slider(ui, &mut st, 0.0..=100.0, 5.0, (w - 110.0).max(80.0)).changed() {
+            rc.strength = st / 100.0;
+            changed = true;
+        }
+        ui.label(theme::muted(crate::loc::tf("recolor_strength_value", &[("n", &((rc.strength * 100.0).round() as i32))]), 12.0));
+    });
     changed
 }
 
@@ -466,18 +470,17 @@ impl Dialog for ColorChanger {
         ui.add_space(12.0);
         let previews = self.previews.clone();
         k::uniform_grid(ui, &previews, previews.len().max(1), 8.0, |ui, _, (kind, tex)| {
-            k::card(ui, 10.0, 12, None, |ui| {
+            k::card(ui, 8.0, 12, None, |ui| {
                 ui.set_width(ui.available_width());
                 ui.vertical_centered(|ui| {
-                    let (r, _) = ui.allocate_exact_size(Vec2::splat(80.0), Sense::hover());
+                    let (r, _) = ui.allocate_exact_size(Vec2::splat(64.0), Sense::hover());
                     k::checker(ui.painter(), r, 5.0, 8);
-                    k::paint_fit(ui.painter(), tex.id(), tex.size_vec2(), r, Vec2::splat(64.0));
-                    ui.add_space(6.0);
+                    k::paint_fit(ui.painter(), tex.id(), tex.size_vec2(), r, Vec2::splat(52.0));
+                    ui.add_space(4.0);
                     ui.label(theme::muted(cursor_name(kind), 12.0));
                 });
             });
         });
-        ui.add_space(4.0);
         recolor_controls(ui, "bulk", &mut self.rc);
         let mut res = DlgResult::Keep;
         let busy = self.busy.load(Ordering::SeqCst);

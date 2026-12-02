@@ -232,7 +232,7 @@ impl App {
             }
         });
         ui.add_space(14.0);
-        egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+        egui::ScrollArea::vertical().id_salt(("page-settings", self.settings.tab.clone())).auto_shrink([false, false]).show(ui, |ui| {
             match self.settings.tab.as_str() {
                 "appearance" => self.appearance_tab(ui),
                 "effects" => {

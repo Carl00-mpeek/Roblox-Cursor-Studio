@@ -198,7 +198,7 @@ impl App {
         );
         ui.add_space(16.0);
 
-        egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+        egui::ScrollArea::vertical().id_salt("page-anim").auto_shrink([false, false]).show(ui, |ui| {
             let cfg = self.anim.cfg.clone();
             let assigned = STATES.iter().filter(|k| !ani_of(&cfg, k).is_empty()).count();
             k::panel(ui, 22.0, |ui| {

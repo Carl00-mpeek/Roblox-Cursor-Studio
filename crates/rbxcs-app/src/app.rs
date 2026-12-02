@@ -824,7 +824,15 @@ impl App {
                 });
             });
             ui.add_space(12.0);
-            egui::ScrollArea::vertical().max_height(max_h - 120.0).auto_shrink([false, true]).show(ui, |ui| {
+            // Taşan içerik fark edilsin: kaydırma çubuğu gerektiğinde hep görünür.
+            // Ortalanmış modal alanı başta ekranın yarısı kadar yükseklik verir; en küçük
+            // kaydırma yüksekliği olmadan uzun diyaloglar gereksiz yere kaydırmalı açılır.
+            egui::ScrollArea::vertical()
+                .max_height(max_h - 120.0)
+                .min_scrolled_height(max_h - 120.0)
+                .auto_shrink([false, true])
+                .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded)
+                .show(ui, |ui| {
                 ui.set_width(inner_w);
                 if let DlgResult::Close = d.body(ui, self) {
                     close = true;
@@ -940,9 +948,11 @@ pub fn overlay_header(app: &mut App, ui: &mut Ui, title: &str, actions: impl FnO
 }
 
 /// Satır sonuna hizalı modal eylemleri (sağdan sola eklenir: önce birincil).
+/// Satır yüksekliği sabittir: aksi halde sağdan sola düzen kalan bütün yüksekliği alıp
+/// düğmeleri ortalar ve uzun diyaloglarda düğmeler pencerenin altından taşar.
 pub fn dialog_actions(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
     ui.add_space(18.0);
-    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+    ui.allocate_ui_with_layout(vec2(ui.available_width(), 36.0), egui::Layout::right_to_left(egui::Align::Center), |ui| {
         ui.spacing_mut().item_spacing.x = 8.0;
         add(ui)
     });

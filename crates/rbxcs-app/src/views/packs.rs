@@ -223,7 +223,7 @@ impl App {
             .filter(|p| q.is_empty() || p.name.to_lowercase().contains(&q) || p.tags.iter().any(|t| t.to_lowercase().contains(&q)))
             .collect();
         items.sort_by(|a, b| b.favorite.cmp(&a.favorite).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
-        egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+        egui::ScrollArea::vertical().id_salt("page-packs").auto_shrink([false, false]).show(ui, |ui| {
             if items.is_empty() {
                 ui.label(theme::muted(if animated_tab { t("no_anim_packs") } else { t("no_packs") }, 13.0));
                 return;

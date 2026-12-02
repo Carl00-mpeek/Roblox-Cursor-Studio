@@ -190,7 +190,7 @@
   "context_play_toast": "🎮 Bu bir oyun değil, sadece imleç deneme sahnesi — imleçlerin böyle görünüyor!",
   "color_changer": "Renk Değiştir",
   "color_changer_title": "İmleç Rengini Değiştir",
-  "color_changer_help": "Şu an kullanılan tüm imleçleri, boyut ve konumlarına dokunmadan seçtiğin renk tonuna boyar.",
+  "color_changer_help": "Şu an kullanılan tüm imleçleri, boyut ve konumlarına dokunmadan yeniden renklendirir.",
   "color_changer_apply": "🎨 Uygula",
   "color_changer_none": "Renklendirilecek aktif bir imleç bulunamadı. Önce Roblox’ta en az bir imleç uygulanmış olmalı.",
   "color_changer_applied": "İmleç rengi güncellendi ✓",
@@ -404,7 +404,8 @@
   "recolor_paint_desc": "İmleci seçtiğin renge boyar; gölgeler ve siyah kenar korunur. Beyaz imleçlerde de çalışır.",
   "recolor_hue_desc": "Renkleri ton çemberinde kaydırır, renkli imleçler içindir. Beyaz ve gri değişmez.",
   "recolor_custom": "Özel renk",
-  "recolor_strength": "Güç · %{n}"
+  "recolor_strength": "Güç",
+  "recolor_strength_value": "%{n}"
  },
  "en": {
   "editor_drag_hint": "Drag the image to reposition it",
@@ -597,7 +598,7 @@
   "context_play_toast": "🎮 Not a real game — just a cursor test scene. This is how your cursors look!",
   "color_changer": "Change Color",
   "color_changer_title": "Change Cursor Color",
-  "color_changer_help": "Recolors all of your currently used cursors at once, without changing their size or position.",
+  "color_changer_help": "Recolors all cursors in use without touching their size or position.",
   "color_changer_apply": "🎨 Apply",
   "color_changer_none": "No active cursor found to recolor. Apply at least one cursor in Roblox first.",
   "color_changer_applied": "Cursor color updated ✓",
@@ -811,6 +812,7 @@
   "recolor_paint_desc": "Paints the cursor in the color you pick; shading and the dark outline stay. Works on white cursors too.",
   "recolor_hue_desc": "Rotates colors around the hue wheel, for colorful cursors. White and gray stay as they are.",
   "recolor_custom": "Custom color",
-  "recolor_strength": "Strength · {n}%"
+  "recolor_strength": "Strength",
+  "recolor_strength_value": "{n}%"
  }
 }

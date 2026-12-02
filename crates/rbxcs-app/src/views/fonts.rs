@@ -226,7 +226,7 @@ impl App {
         }
         ui.add_space(16.0);
 
-        egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+        egui::ScrollArea::vertical().id_salt("page-fonts").auto_shrink([false, false]).show(ui, |ui| {
             k::panel(ui, 22.0, |ui| self.font_preview(ui));
             ui.add_space(14.0);
             if self.fonts.draft.is_some() {

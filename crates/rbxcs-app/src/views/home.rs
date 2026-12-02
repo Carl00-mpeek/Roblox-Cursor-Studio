@@ -76,7 +76,7 @@ impl App {
         );
         ui.add_space(18.0);
 
-        egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+        egui::ScrollArea::vertical().id_salt("page-home").auto_shrink([false, false]).show(ui, |ui| {
             k::panel(ui, 22.0, |ui| {
                 ui.set_width(ui.available_width());
                 self.active_panel(ui);
