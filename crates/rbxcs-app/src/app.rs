@@ -191,6 +191,7 @@ pub enum View {
     Home,
     Packs,
     Anim,
+    Fonts,
     Settings,
 }
 
@@ -241,6 +242,7 @@ pub struct App {
     pub home: views::home::HomeState,
     pub packs: views::packs::PacksState,
     pub anim: views::anim::AnimState,
+    pub fonts: views::fonts::FontsState,
     pub settings: views::settings::SettingsState,
     rx: Receiver<Msg>,
 }
@@ -279,6 +281,7 @@ impl App {
             home: Default::default(),
             packs: views::packs::PacksState::new(),
             anim: Default::default(),
+            fonts: Default::default(),
             settings: views::settings::SettingsState::new(),
             rx,
         };
@@ -428,6 +431,7 @@ impl App {
             move || {
                 let dirs = detector::roblox_dirs();
                 let auto = cursor_manager::maybe_reinstall(&dirs);
+                let font = rbxcs_core::font_manager::maybe_reapply(&dirs);
                 let running = dirs.first().is_some_and(|d| d.is_running);
                 let mut auto_applied = None;
                 if running && !was_running {
@@ -443,9 +447,12 @@ impl App {
                     }
                 }
                 discord::set_roblox_running(running);
-                (dirs.first().map(|d| d.version.clone()), running, auto, auto_applied)
+                (dirs.first().map(|d| d.version.clone()), running, auto, auto_applied, font)
             },
-            |app, (version, running, auto, auto_applied)| {
+            |app, (version, running, auto, auto_applied, font)| {
+                if let Some(Ok(_)) = font {
+                    app.info(t("font_reapplied"));
+                }
                 app.status_busy = false;
                 app.was_running = running;
                 app.roblox = RobloxStatus { checked: true, found: version.is_some(), error: false, version: version.unwrap_or_default() };
@@ -626,7 +633,7 @@ impl App {
     }
 
     fn dock(&mut self, ui: &mut Ui) {
-        let items = [(View::Home, "home", "home"), (View::Packs, "pack", "packs"), (View::Anim, "anim", "nav_animation"), (View::Settings, "settings", "settings")];
+        let items = [(View::Home, "home", "home"), (View::Packs, "pack", "packs"), (View::Anim, "anim", "nav_animation"), (View::Fonts, "font", "nav_font"), (View::Settings, "settings", "settings")];
         // önce genişliği ölç
         let widths: Vec<f32> = items
             .iter()
@@ -788,6 +795,7 @@ impl eframe::App for App {
                 View::Home => self.home_ui(ui),
                 View::Packs => self.packs_ui(ui),
                 View::Anim => self.anim_ui(ui),
+                View::Fonts => self.fonts_ui(ui),
                 View::Settings => self.settings_ui(ui),
             });
 

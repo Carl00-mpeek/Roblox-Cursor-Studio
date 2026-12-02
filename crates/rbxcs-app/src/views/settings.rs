@@ -36,10 +36,13 @@ pub struct SettingsState {
 
 impl SettingsState {
     pub fn new() -> Self {
-        let mut tab = config::get_str("uiSettingsTab");
-        if !["general", "backgrounds", "extras"].contains(&tab.as_str()) {
-            tab = "general".into();
+        let tab = match config::get_str("uiSettingsTab").as_str() {
+            "backgrounds" | "appearance" => "appearance",
+            "extras" | "effects" => "effects",
+            "automation" => "automation",
+            _ => "general",
         }
+        .to_string();
         Self {
             tab,
             loaded_gen: u64::MAX,
@@ -221,7 +224,7 @@ impl App {
         app::overlay_header(self, ui, &t("settings_title"), |_, _| {});
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
-            for (id, key) in [("general", "settings_tab_general"), ("backgrounds", "backgrounds"), ("extras", "settings_tab_extras")] {
+            for (id, key) in TABS {
                 if k::button(ui, Btn::Tab(self.settings.tab == id), &t(key)).clicked() && self.settings.tab != id {
                     self.settings.tab = id.into();
                     config::set_key("uiSettingsTab", Value::String(id.into()));
@@ -231,12 +234,13 @@ impl App {
         ui.add_space(14.0);
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
             match self.settings.tab.as_str() {
-                "backgrounds" => self.backgrounds_tab(ui),
-                "extras" => {
+                "appearance" => self.appearance_tab(ui),
+                "effects" => {
                     ui.ctx().request_repaint_after(Duration::from_secs(2));
-                    section(ui, |ui| self.extras_tab(ui));
+                    self.effects_tab(ui);
                 }
-                _ => section(ui, |ui| self.general_tab(ui)),
+                "automation" => self.automation_tab(ui),
+                _ => self.general_tab(ui),
             }
             ui.add_space(16.0);
         });
@@ -245,124 +249,105 @@ impl App {
     // =================================================================== GENEL
 
     fn general_tab(&mut self, ui: &mut Ui) {
-        // dil
-        k::settings_row(ui, &t("language"), "Türkçe / English", |ui| {
-            let items = [("tr".to_string(), t("turkish")), ("en".to_string(), t("english"))];
-            if let Some(v) = combo(ui, "lang", 140.0, &items, &loc::lang()) {
-                config::set_key("language", Value::String(v.clone()));
-                loc::set_language(&v);
-            }
-        });
-        // tema
-        k::settings_row(ui, &t("ui_theme"), &t("ui_theme_desc"), |ui| {
-            ui.spacing_mut().item_spacing.x = 4.0;
-            for (name, pal) in theme::PALETTES.iter().rev() {
-                let (r, resp) = ui.allocate_exact_size(Vec2::splat(30.0), Sense::click());
-                let active = *name == theme::current_name();
-                k::vgradient_rounded(ui.painter(), r, 15.0, pal.accent, pal.lo);
-                let (w, c) = if active { (3.0, Color32::WHITE) } else { (1.0, argb(0x40, 0xFF, 0xFF, 0xFF)) };
-                ui.painter().circle_stroke(r.center(), 15.0 - w / 2.0, Stroke::new(w, c));
-                let resp = resp.on_hover_text(*name).on_hover_cursor(egui::CursorIcon::PointingHand);
-                if resp.clicked() {
-                    theme::apply(name);
-                    theme::refresh_accent(ui.ctx());
-                    config::set_key("theme", Value::String((*name).into()));
-                    self.ok(t("theme_applied"));
+        section(ui, &t("settings_sec_app"), |ui| {
+            k::settings_row(ui, &t("language"), "", |ui| {
+                let items = [("tr".to_string(), t("turkish")), ("en".to_string(), t("english"))];
+                if let Some(v) = combo(ui, "lang", 140.0, &items, &loc::lang()) {
+                    config::set_key("language", Value::String(v.clone()));
+                    loc::set_language(&v);
                 }
-            }
-        });
-        // Roblox sürümü
-        let ver = if self.roblox.found { app::short_version(&self.roblox.version) } else { t("roblox_not_found") };
-        k::settings_row(ui, &t("roblox_version"), "", |ui| {
-            ui.label(theme::muted(ver, 13.0));
-        });
-        // otomatik düzeltme
-        k::settings_row(ui, &t("auto_reinstall"), &t("auto_reinstall_desc"), |ui| {
-            let mut on = cfg_bool("autoReinstall", true);
-            if k::switch(ui, &mut on) {
-                config::set_key("autoReinstall", Value::Bool(on));
-                self.info(t(if on { "auto_on" } else { "auto_off" }));
-            }
-        });
-        // başlangıçta aç
-        k::settings_row(ui, &t("start_boot"), &t("start_boot_desc"), |ui| {
-            let mut on = system::startup_is_enabled();
-            if k::switch(ui, &mut on) {
-                match system::startup_set(on) {
-                    Ok(()) => {
-                        config::set_key("startOnBoot", Value::Bool(on));
-                        self.info(t(if on { "boot_on" } else { "boot_off" }));
-                    }
-                    Err(e) => self.error("error", e),
-                }
-            }
-        });
-        // tepsiye küçült
-        k::settings_row(ui, &t("close_tray_title"), &t("close_tray_desc"), |ui| {
-            let mut on = cfg_bool("closeToTray", false);
-            if k::switch(ui, &mut on) {
-                config::set_key("closeToTray", Value::Bool(on));
-                app::configure_tray();
-                self.info(t(if on { "close_tray_on" } else { "close_tray_off" }));
-            }
-        });
-        // hızlı paket geçişi
-        k::settings_block(ui, &t("quickswitch_title"), &t("quickswitch_desc"), |_| {}, |ui| self.quick_switch(ui));
-        // güncellemeler
-        let checking = self.settings.upd_checking;
-        let mut check_clicked = false;
-        k::settings_block(
-            ui,
-            &t("update_check_title"),
-            &t("update_check_desc"),
-            |ui| {
-                check_clicked = ui.add_enabled_ui(!checking, |ui| k::button(ui, Btn::Small, &t("update_check_btn"))).inner.clicked();
-            },
-            |ui| self.update_area(ui),
-        );
-        if check_clicked {
-            self.settings.upd_checking = true;
-            self.check_for_updates(true, |app, r| {
-                app.settings.upd_checking = false;
-                let msg = match r {
-                    Some(Ok(info)) if info.available => {
-                        let m = tf("update_available_status", &[("version", &info.version.clone().unwrap_or_default())]);
-                        app.ok(m.clone());
-                        m
-                    }
-                    Some(Err(_)) => {
-                        app.toast(t("update_check_error"), ToastKind::Error);
-                        t("update_check_error")
-                    }
-                    _ => {
-                        app.ok(t("update_up_to_date"));
-                        t("update_up_to_date")
-                    }
-                };
-                app.settings.upd_status = Some(msg);
             });
-        }
-        // geçmiş
-        let mut toggled = None;
-        k::settings_block(
-            ui,
-            &t("history_enabled"),
-            &t("history_enabled_desc"),
-            |ui| {
-                let mut on = cfg_bool("historyEnabled", true);
+            k::settings_row(ui, &t("start_boot"), &t("start_boot_desc"), |ui| {
+                let mut on = system::startup_is_enabled();
                 if k::switch(ui, &mut on) {
-                    config::set_key("historyEnabled", Value::Bool(on));
-                    toggled = Some(on);
+                    match system::startup_set(on) {
+                        Ok(()) => {
+                            config::set_key("startOnBoot", Value::Bool(on));
+                            self.info(t(if on { "boot_on" } else { "boot_off" }));
+                        }
+                        Err(e) => self.error("error", e),
+                    }
                 }
-            },
-            |ui| self.history_grid(ui),
-        );
-        if let Some(on) = toggled {
-            self.info(t(if on { "history_on" } else { "history_off" }));
-        }
-        // hakkında
-        k::settings_row(ui, &t("about"), &t("about_text"), |ui| {
-            ui.label(theme::muted(format!("v{}", updates::current_version()), 13.0));
+            });
+            k::settings_row(ui, &t("close_tray_title"), &t("close_tray_desc"), |ui| {
+                let mut on = cfg_bool("closeToTray", false);
+                if k::switch(ui, &mut on) {
+                    config::set_key("closeToTray", Value::Bool(on));
+                    app::configure_tray();
+                    self.info(t(if on { "close_tray_on" } else { "close_tray_off" }));
+                }
+            });
+        });
+        ui.add_space(14.0);
+        section(ui, &t("settings_sec_roblox"), |ui| {
+            k::settings_row(ui, &t("auto_reinstall"), &t("auto_reinstall_desc"), |ui| {
+                let mut on = cfg_bool("autoReinstall", true);
+                if k::switch(ui, &mut on) {
+                    config::set_key("autoReinstall", Value::Bool(on));
+                    self.info(t(if on { "auto_on" } else { "auto_off" }));
+                }
+            });
+            k::settings_row(ui, &t("autolaunch_title"), &t("autolaunch_desc"), |ui| {
+                let mut on = cfg_bool("applyLastPackOnLaunch", false);
+                if k::switch(ui, &mut on) {
+                    config::set_key("applyLastPackOnLaunch", Value::Bool(on));
+                    self.info(t(if on { "autolaunch_on" } else { "autolaunch_off" }));
+                }
+            });
+        });
+        ui.add_space(14.0);
+        section(ui, &t("about"), |ui| {
+            let checking = self.settings.upd_checking;
+            let mut check_clicked = false;
+            let title = format!("RBX Cursor Studio v{}", updates::current_version());
+            let controls = |ui: &mut Ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                check_clicked = ui.add_enabled_ui(!checking, |ui| k::button(ui, Btn::Small, &t("update_check_btn"))).inner.clicked();
+                if k::button(ui, Btn::Small, &t("changelog_btn")).clicked() {
+                    crate::dialogs::open_changelog();
+                }
+            };
+            let has_update_info = self.settings.upd_status.is_some() || self.latest_update.as_ref().is_some_and(|u| u.available);
+            if has_update_info {
+                k::settings_block(ui, &title, &t("about_text"), controls, |ui| self.update_area(ui));
+            } else {
+                k::settings_row(ui, &title, &t("about_text"), controls);
+            }
+            if check_clicked {
+                self.start_update_check();
+            }
+            k::settings_row(ui, &t("backup_title"), &t("backup_desc"), |ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                if k::button(ui, Btn::Small, &t("backup_import")).clicked() {
+                    self.import_settings();
+                }
+                if k::button(ui, Btn::Small, &t("backup_export")).clicked() {
+                    export_settings(self);
+                }
+            });
+        });
+    }
+
+    fn start_update_check(&mut self) {
+        self.settings.upd_checking = true;
+        self.check_for_updates(true, |app, r| {
+            app.settings.upd_checking = false;
+            let msg = match r {
+                Some(Ok(info)) if info.available => {
+                    let m = tf("update_available_status", &[("version", &info.version.clone().unwrap_or_default())]);
+                    app.ok(m.clone());
+                    m
+                }
+                Some(Err(_)) => {
+                    app.toast(t("update_check_error"), ToastKind::Error);
+                    t("update_check_error")
+                }
+                _ => {
+                    app.ok(t("update_up_to_date"));
+                    t("update_up_to_date")
+                }
+            };
+            app.settings.upd_status = Some(msg);
         });
     }
 
@@ -535,9 +520,39 @@ impl App {
         });
     }
 
-    // =================================================================== ARKAPLAN
+    // =================================================================== GÖRÜNÜM
 
-    fn backgrounds_tab(&mut self, ui: &mut Ui) {
+    fn appearance_tab(&mut self, ui: &mut Ui) {
+        section(ui, &t("settings_sec_theme"), |ui| {
+            k::settings_row(ui, &t("ui_theme"), &t("ui_theme_desc"), |ui| {
+                ui.spacing_mut().item_spacing.x = 4.0;
+                for (name, pal) in theme::PALETTES.iter().rev() {
+                    let (r, resp) = ui.allocate_exact_size(Vec2::splat(30.0), Sense::click());
+                    let active = *name == theme::current_name();
+                    k::vgradient_rounded(ui.painter(), r, 15.0, pal.accent, pal.lo);
+                    let (w, c) = if active { (3.0, Color32::WHITE) } else { (1.0, argb(0x40, 0xFF, 0xFF, 0xFF)) };
+                    ui.painter().circle_stroke(r.center(), 15.0 - w / 2.0, Stroke::new(w, c));
+                    let resp = resp.on_hover_text(*name).on_hover_cursor(egui::CursorIcon::PointingHand);
+                    if resp.clicked() {
+                        theme::apply(name);
+                        theme::refresh_accent(ui.ctx());
+                        config::set_key("theme", Value::String((*name).into()));
+                        self.ok(t("theme_applied"));
+                    }
+                }
+            });
+        });
+        ui.add_space(14.0);
+        section(ui, &t("backgrounds"), |ui| {
+            ui.add_space(6.0);
+            ui.add(egui::Label::new(theme::muted(t("background_desc"), 12.0)).wrap());
+            ui.add_space(12.0);
+            self.backgrounds_grid(ui);
+            ui.add_space(8.0);
+        });
+    }
+
+    fn backgrounds_grid(&mut self, ui: &mut Ui) {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
             if k::button(ui, Btn::Small, &t("background_default")).clicked() {
@@ -615,98 +630,55 @@ impl App {
         });
     }
 
-    // =================================================================== OTOMASYON & EFEKTLER
+    // =================================================================== EFEKTLER
 
     fn push_trail(&mut self) {
         self.settings.trail_due = Some(Instant::now() + Duration::from_millis(150));
     }
 
-    fn extras_tab(&mut self, ui: &mut Ui) {
-        // son paketi uygula
-        k::settings_row(ui, &t("autolaunch_title"), &t("autolaunch_desc"), |ui| {
-            let mut on = cfg_bool("applyLastPackOnLaunch", false);
-            if k::switch(ui, &mut on) {
-                config::set_key("applyLastPackOnLaunch", Value::Bool(on));
-                self.info(t(if on { "autolaunch_on" } else { "autolaunch_off" }));
+    fn effects_tab(&mut self, ui: &mut Ui) {
+        section(ui, &t("settings_sec_cursor_fx"), |ui| {
+            if let Some(on) = toggle_block(ui, &t("trail_title"), &t("trail_desc"), "trailEnabled", false, |ui| self.trail_fields(ui)) {
+                config::set_key("trailEnabled", Value::Bool(on));
+                self.push_trail();
+                self.info(t(if on { "trail_on" } else { "trail_off" }));
+            }
+            if let Some(on) = toggle_block(ui, &t("clicksound_title"), &t("clicksound_desc"), "clickSoundEnabled", false, |ui| self.click_fields(ui)) {
+                config::set_key("clickSoundEnabled", Value::Bool(on));
+                app::anim().set_click_sound_enabled(on);
+                self.info(t(if on { "clicksound_on" } else { "clicksound_off" }));
             }
         });
-        // zamanlayıcı
-        let mut toggled = None;
-        k::settings_block(
-            ui,
-            &t("scheduler_title"),
-            &t("scheduler_desc"),
-            |ui| {
-                let mut on = cfg_bool("schedulerEnabled", false);
-                if k::switch(ui, &mut on) {
-                    toggled = Some(on);
-                }
-            },
-            |ui| self.scheduler_fields(ui),
-        );
-        if let Some(on) = toggled {
-            config::set_key("schedulerEnabled", Value::Bool(on));
-            app::start_scheduler();
-            self.info(t(if on { "scheduler_on" } else { "scheduler_off" }));
-        }
-        // imleç izi
-        let mut toggled = None;
-        k::settings_block(
-            ui,
-            &t("trail_title"),
-            &t("trail_desc"),
-            |ui| {
-                let mut on = cfg_bool("trailEnabled", false);
-                if k::switch(ui, &mut on) {
-                    toggled = Some(on);
-                }
-            },
-            |ui| self.trail_fields(ui),
-        );
-        if let Some(on) = toggled {
-            config::set_key("trailEnabled", Value::Bool(on));
-            self.push_trail();
-            self.info(t(if on { "trail_on" } else { "trail_off" }));
-        }
-        // tıklama sesi
-        let mut toggled = None;
-        k::settings_block(
-            ui,
-            &t("clicksound_title"),
-            &t("clicksound_desc"),
-            |ui| {
-                let mut on = cfg_bool("clickSoundEnabled", false);
-                if k::switch(ui, &mut on) {
-                    toggled = Some(on);
-                }
-            },
-            |ui| self.click_fields(ui),
-        );
-        if let Some(on) = toggled {
-            config::set_key("clickSoundEnabled", Value::Bool(on));
-            app::anim().set_click_sound_enabled(on);
-            self.info(t(if on { "clicksound_on" } else { "clicksound_off" }));
-        }
-        // Discord
-        k::settings_block(ui, &t("discord_title"), &t("discord_desc"), |_| {}, |ui| {
-            let c = discord::connected();
-            let key = if c { "discord_status_connected" } else { "discord_status_waiting" };
-            ui.label(theme::text(t(key), 12.0, W::Regular, if c { theme::OK } else { theme::MUTED }));
+        ui.add_space(14.0);
+        section(ui, &t("settings_sec_integrations"), |ui| {
+            k::settings_row(ui, &t("discord_title"), &t("discord_desc"), |ui| {
+                let c = discord::connected();
+                let (key, bg, fg) = if c {
+                    ("discord_status_connected", argb(0x26, 0x4A, 0xDE, 0x80), theme::OK)
+                } else {
+                    ("discord_status_waiting", argb(0x1A, 0xFF, 0xFF, 0xFF), theme::MUTED)
+                };
+                k::chip(ui, &t(key), bg, fg);
+            });
         });
-        // sürüm notları
-        k::settings_row(ui, &t("changelog_title"), &t("changelog_desc"), |ui| {
-            if k::button(ui, Btn::Small, &t("changelog_btn")).clicked() {
-                crate::dialogs::open_changelog();
+    }
+
+    // =================================================================== OTOMASYON
+
+    fn automation_tab(&mut self, ui: &mut Ui) {
+        section(ui, &t("settings_sec_packs"), |ui| {
+            k::settings_block(ui, &t("quickswitch_title"), &t("quickswitch_desc"), |_| {}, |ui| self.quick_switch(ui));
+            if let Some(on) = toggle_block(ui, &t("scheduler_title"), &t("scheduler_desc"), "schedulerEnabled", false, |ui| self.scheduler_fields(ui)) {
+                config::set_key("schedulerEnabled", Value::Bool(on));
+                app::start_scheduler();
+                self.info(t(if on { "scheduler_on" } else { "scheduler_off" }));
             }
         });
-        // yedekleme
-        k::settings_row(ui, &t("backup_title"), &t("backup_desc"), |ui| {
-            ui.spacing_mut().item_spacing.x = 8.0;
-            if k::button(ui, Btn::Small, &t("backup_import")).clicked() {
-                self.import_settings();
-            }
-            if k::button(ui, Btn::Small, &t("backup_export")).clicked() {
-                export_settings(self);
+        ui.add_space(14.0);
+        section(ui, &t("settings_sec_history"), |ui| {
+            if let Some(on) = toggle_block(ui, &t("history_enabled"), &t("history_enabled_desc"), "historyEnabled", true, |ui| self.history_grid(ui)) {
+                config::set_key("historyEnabled", Value::Bool(on));
+                self.info(t(if on { "history_on" } else { "history_off" }));
             }
         });
     }
@@ -883,15 +855,43 @@ fn export_settings(app: &mut App) {
     }
 }
 
-fn section(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
+const TABS: [(&str, &str); 4] = [
+    ("general", "settings_tab_general"),
+    ("appearance", "settings_tab_appearance"),
+    ("effects", "settings_tab_effects"),
+    ("automation", "settings_tab_automation"),
+];
+
+/// Başlıklı cam bölüm.
+fn section(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui)) {
     egui::Frame::new()
         .fill(k::glass_fill())
         .stroke(Stroke::new(1.0, theme::LINE))
         .corner_radius(22)
-        .inner_margin(egui::Margin::symmetric(22, 6))
+        .inner_margin(egui::Margin { left: 22, right: 22, top: 18, bottom: 6 })
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
+            ui.label(theme::text(title, 16.0, W::Bold, theme::TEXT));
             add(ui);
             ui.add_space(8.0);
         });
+}
+
+/// Açma/kapama anahtarlı ayar. Ayrıntılar (`body`) yalnızca özellik açıkken gösterilir.
+/// Anahtar değiştiyse yeni değeri döndürür (kaydetmek çağırana kalır).
+fn toggle_block(ui: &mut Ui, title: &str, desc: &str, key: &str, def: bool, body: impl FnOnce(&mut Ui)) -> Option<bool> {
+    let mut on = cfg_bool(key, def);
+    let show = on;
+    let mut changed = None;
+    let control = |ui: &mut Ui| {
+        if k::switch(ui, &mut on) {
+            changed = Some(on);
+        }
+    };
+    if show {
+        k::settings_block(ui, title, desc, control, body);
+    } else {
+        k::settings_row(ui, title, desc, control);
+    }
+    changed
 }

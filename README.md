@@ -89,11 +89,14 @@ Try cursors at true size on a mock Roblox-style scene: HUD, Play button, chat bo
 ### 🔄 Roblox update handling
 Detects the newest Roblox client folder. With Auto-Reinstall on, your saved cursors come back after Roblox updates. Back up and restore originals in one click.
 
+### 🔤 Roblox font changer
+Replace the in-game font with any .ttf or .otf from the new **Font** page: keep a small font library, preview it live (including Turkish letters), and apply it with one click. Originals are backed up, emoji fonts are left alone, "Restore Default" brings Roblox's fonts back, and with Auto-Reinstall on the font is re-applied after Roblox updates.
+
 ### 🌈 Bulk color changer
 Recolor every active cursor with a single hue — size and position stay put.
 
 ### 🎬 Personalization & ⚙️ Settings
-Swap the app background, pick a color theme (blue, purple, red, pink, yellow), switch English / Turkish instantly, launch on Windows startup, minimize to the tray on close, and see the detected Roblox version — all from Settings.
+Swap the app background, pick a color theme (blue, purple, red, pink, yellow), switch English / Turkish instantly, launch on Windows startup, minimize to the tray on close, all from Settings, now grouped into General, Appearance, Effects and Automation tabs.
 
 ### 💻 Platform
 A small Setup installer or a single ~8 MB portable exe. Native Windows app written in Rust with no runtime dependencies: one process, low RAM and CPU use. The animated cursor engine runs inside the app and only while it's needed. Source is public under a noncommercial license.

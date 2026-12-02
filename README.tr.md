@@ -94,11 +94,14 @@ Sahte bir Roblox tarzı sahnede gerçek boyutta dene: HUD, OYNA butonu, sohbet k
 ### 🔄 Roblox güncelleme desteği
 En yeni istemci klasörünü otomatik bulur. Otomatik Düzeltme açıkken Roblox güncellenince kayıtlı imleçlerin geri gelir. Orijinalleri tek tıkla yedekle / geri yükle.
 
+### 🔤 Roblox font değiştirici
+Yeni **Font** sayfasından oyundaki yazı tipini istediğin .ttf ya da .otf ile değiştir: küçük bir font kütüphanesi tut, canlı önizle (Türkçe harfler dahil) ve tek tıkla uygula. Orijinaller yedeklenir, emoji fontlarına dokunulmaz, "Varsayılana Dön" Roblox'un fontlarını geri getirir; Otomatik Düzeltme açıkken Roblox güncellenince font yeniden uygulanır.
+
 ### 🌈 Toplu renk değiştirici
 Aktif tüm imleçleri tek bir tonla boya — boyut ve konum yerinde kalır.
 
 ### 🎬 Kişiselleştirme ve ⚙️ ayarlar
-Arkaplanı değiştir, renk teması seç (mavi, mor, kırmızı, pembe, sarı), Türkçe / İngilizce anında geç, Windows başlangıcında aç, kapatınca tepsiye küçült, algılanan Roblox sürümünü gör — hepsi Ayarlar’da.
+Arkaplanı değiştir, renk teması seç (mavi, mor, kırmızı, pembe, sarı), Türkçe / İngilizce anında geç, Windows başlangıcında aç, kapatınca tepsiye küçült, hepsi Ayarlar’da; artık Genel, Görünüm, Efektler ve Otomasyon sekmelerinde gruplu.
 
 ### 💻 Platform
 Küçük bir Setup kurulumu ya da tek bir ~8 MB'lık taşınabilir exe. Rust ile yazılmış, hiçbir çalışma zamanına ihtiyaç duymayan yerel bir Windows uygulaması: tek süreç, düşük RAM ve işlemci kullanımı. Animasyonlu imleç motoru uygulamanın içinde ve yalnızca gerektiğinde çalışır. Kaynak açık, ticari olmayan lisans.

@@ -1,0 +1,514 @@
+//! Roblox oyun içi font değiştirici.
+//!
+//! Roblox'un yazı tipleri `<sürüm>/content/fonts/families/*.json` dosyalarında tanımlıdır; her
+//! ailenin "faces" listesindeki `assetId` bir font dosyasını gösterir
+//! (`rbxasset://fonts/...`). Font uygulanırken seçilen dosya `content/fonts/` altına
+//! `RBXCSCustomFont.<uzantı>` olarak kopyalanır ve (emoji aileleri hariç) tüm yüzlerin
+//! `assetId`'si ona yönlendirilir. Orijinal JSON'lar sürüm başına yedeklenir; "Varsayılana dön"
+//! bunları geri yazar. Roblox güncellenince (yeni sürüm klasörü) font otomatik yeniden uygulanır.
+//!
+//! Kullanıcının eklediği fontlar `%APPDATA%\RBXCursorStudio\fonts` kütüphanesinde tutulur.
+//! Hepsi kullanıcı tarafından seçilen dosyalar olduğu için yapısal olarak doğrulanır
+//! (sfnt başlığı, tablo dizini sınırları, `cmap`/`name` tabloları) ve boyutu sınırlanır.
+
+use crate::config::{self, log_error, paths};
+use crate::cursor_manager::with_apply_lock;
+use crate::detector::{self, RobloxDir};
+use crate::json::{self, JObj};
+use crate::{bail, Result};
+use serde_json::Value;
+use std::collections::HashSet;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+pub const MAX_FONT_BYTES: u64 = 32 * 1024 * 1024;
+pub const EXTENSIONS: [&str; 2] = ["ttf", "otf"];
+const CUSTOM_STEM: &str = "RBXCSCustomFont";
+/// Config anahtarları: etkin font (kütüphanedeki dosya adı) ve en son uygulandığı Roblox sürümü.
+pub const CFG_FONT: &str = "robloxFont";
+const CFG_FONT_VERSION: &str = "robloxFontVersion";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FontInfo {
+    /// Kütüphanedeki dosya adı (kimlik).
+    pub file: String,
+    pub path: PathBuf,
+    /// Fontun kendi adı (`name` tablosu) ya da dosya adı.
+    pub name: String,
+}
+
+pub fn library_dir() -> PathBuf {
+    paths().base.join("fonts")
+}
+
+fn backup_root() -> PathBuf {
+    paths().base.join("fonts-backup")
+}
+
+fn fonts_dir(d: &RobloxDir) -> PathBuf {
+    d.version_dir.join("content").join("fonts")
+}
+
+fn families_dir(d: &RobloxDir) -> PathBuf {
+    fonts_dir(d).join("families")
+}
+
+// ---------------------------------------------------------------- doğrulama
+
+fn be16(b: &[u8], o: usize) -> Option<usize> {
+    b.get(o..o + 2).map(|s| u16::from_be_bytes([s[0], s[1]]) as usize)
+}
+
+fn be32(b: &[u8], o: usize) -> Option<usize> {
+    b.get(o..o + 4).map(|s| u32::from_be_bytes([s[0], s[1], s[2], s[3]]) as usize)
+}
+
+/// sfnt tablo dizini: (etiket, başlangıç, uzunluk). Tablolar dosya sınırları içinde olmalı.
+fn tables(buf: &[u8]) -> Option<Vec<([u8; 4], usize, usize)>> {
+    let tag = buf.get(0..4)?;
+    if tag != [0, 1, 0, 0] && tag != b"OTTO" && tag != b"true" {
+        return None;
+    }
+    let n = be16(buf, 4)?;
+    if n == 0 || n > 512 {
+        return None;
+    }
+    let mut out = Vec::with_capacity(n);
+    for i in 0..n {
+        let rec = 12 + i * 16;
+        let t = buf.get(rec..rec + 4)?;
+        let off = be32(buf, rec + 8)?;
+        let len = be32(buf, rec + 12)?;
+        if off.checked_add(len)? > buf.len() {
+            return None;
+        }
+        out.push(([t[0], t[1], t[2], t[3]], off, len));
+    }
+    Some(out)
+}
+
+/// Yalnızca TrueType/OpenType tek fontlar (koleksiyon .ttc ve web fontları değil).
+pub fn validate_font(buf: &[u8]) -> Result<()> {
+    if buf.len() < 12 || buf.len() as u64 > MAX_FONT_BYTES {
+        bail!("Font dosyası boş ya da çok büyük (en fazla 32 MB).");
+    }
+    let Some(t) = tables(buf) else { bail!("Geçerli bir TrueType/OpenType font değil.") };
+    for need in [b"cmap", b"name", b"head"] {
+        if !t.iter().any(|(tag, _, _)| tag == need) {
+            bail!("Font dosyası eksik ya da bozuk ({} tablosu yok).", String::from_utf8_lossy(need));
+        }
+    }
+    Ok(())
+}
+
+/// `name` tablosundan okunabilir font adı (tam ad, yoksa aile adı). Windows (UTF-16BE) ve
+/// Mac Roman (ASCII) kayıtları okunur; İngilizce kayıt tercih edilir.
+pub fn font_display_name(buf: &[u8]) -> Option<String> {
+    let (_, start, len) = tables(buf)?.into_iter().find(|(tag, _, _)| tag == b"name")?;
+    let t = buf.get(start..start + len)?;
+    let count = be16(t, 2)?;
+    let str_off = be16(t, 4)?;
+    let mut best: Option<(u32, String)> = None;
+    for i in 0..count.min(1024) {
+        let r = 6 + i * 12;
+        let (platform, lang, name_id) = (be16(t, r)?, be16(t, r + 4)?, be16(t, r + 6)?);
+        let (slen, soff) = (be16(t, r + 8)?, be16(t, r + 10)?);
+        if name_id != 4 && name_id != 1 {
+            continue;
+        }
+        let Some(raw) = t.get(str_off + soff..str_off + soff + slen) else { continue };
+        let s = match platform {
+            0 | 3 => {
+                let units: Vec<u16> = raw.chunks_exact(2).map(|c| u16::from_be_bytes([c[0], c[1]])).collect();
+                String::from_utf16_lossy(&units)
+            }
+            1 => raw.iter().map(|&b| if b.is_ascii() { b as char } else { '?' }).collect(),
+            _ => continue,
+        };
+        let s: String = s.chars().filter(|c| !c.is_control()).collect::<String>().trim().to_string();
+        if s.is_empty() {
+            continue;
+        }
+        // Puan: tam ad > aile adı, İngilizce > diğer.
+        let english = (platform == 3 && lang == 0x409) || (platform == 1 && lang == 0);
+        let score = u32::from(name_id == 4) * 2 + u32::from(english);
+        if best.as_ref().is_none_or(|(b, _)| score > *b) {
+            best = Some((score, s));
+        }
+    }
+    best.map(|(_, s)| s.chars().take(64).collect())
+}
+
+fn ext_of(p: &Path) -> Option<String> {
+    let e = p.extension()?.to_string_lossy().to_ascii_lowercase();
+    EXTENSIONS.contains(&e.as_str()).then_some(e)
+}
+
+// ---------------------------------------------------------------- kütüphane
+
+pub fn list_fonts() -> Vec<FontInfo> {
+    let Ok(rd) = fs::read_dir(library_dir()) else { return Vec::new() };
+    let mut out: Vec<FontInfo> = rd
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.is_file() && ext_of(p).is_some())
+        .filter_map(|path| {
+            let file = path.file_name()?.to_string_lossy().into_owned();
+            let buf = fs::read(&path).ok()?;
+            if validate_font(&buf).is_err() {
+                return None;
+            }
+            let name = font_display_name(&buf).unwrap_or_else(|| path.file_stem().unwrap_or_default().to_string_lossy().into_owned());
+            Some(FontInfo { file, path, name })
+        })
+        .collect();
+    out.sort_by_key(|f| f.name.to_lowercase());
+    out
+}
+
+fn sanitize_stem(stem: &str) -> String {
+    let s: String = stem.chars().map(|c| if c.is_alphanumeric() || c == '-' || c == '_' { c } else { '-' }).take(60).collect();
+    let s = s.trim_matches('-').to_string();
+    if s.is_empty() { "font".into() } else { s }
+}
+
+/// Bir font dosyasını doğrulayıp kütüphaneye kopyalar.
+pub fn import_font(src: &Path) -> Result<FontInfo> {
+    let Some(ext) = ext_of(src) else { bail!("Yalnızca .ttf ve .otf fontlar eklenebilir.") };
+    match fs::metadata(src) {
+        Ok(m) if m.is_file() && m.len() <= MAX_FONT_BYTES => {}
+        Ok(m) if m.is_file() => bail!("Font dosyası çok büyük (en fazla 32 MB)."),
+        _ => bail!("Font dosyası bulunamadı."),
+    }
+    let buf = fs::read(src)?;
+    validate_font(&buf)?;
+    let dir = library_dir();
+    fs::create_dir_all(&dir)?;
+    // Aynı içerik zaten varsa onu döndür.
+    if let Some(same) = list_fonts().into_iter().find(|f| fs::read(&f.path).is_ok_and(|b| b == buf)) {
+        return Ok(same);
+    }
+    let stem = sanitize_stem(&src.file_stem().unwrap_or_default().to_string_lossy());
+    let mut file = format!("{stem}.{ext}");
+    let mut n = 2;
+    while dir.join(&file).exists() {
+        file = format!("{stem}-{n}.{ext}");
+        n += 1;
+    }
+    let path = dir.join(&file);
+    fs::write(&path, &buf)?;
+    let name = font_display_name(&buf).unwrap_or_else(|| stem.clone());
+    Ok(FontInfo { file, path, name })
+}
+
+/// Kütüphanedeki dosyanın güvenli yolu (yalnızca düz dosya adı kabul edilir).
+fn library_path(file: &str) -> Result<PathBuf> {
+    let p = Path::new(file);
+    let plain = p.file_name().is_some_and(|f| f == p.as_os_str()) && !file.contains(['\\', '/']);
+    if !plain || ext_of(p).is_none() {
+        bail!("Geçersiz font adı.");
+    }
+    Ok(library_dir().join(file))
+}
+
+/// Fontu kütüphaneden siler; etkin fontsa önce Roblox varsayılanına döner.
+pub fn delete_font(file: &str) -> Result<()> {
+    let path = library_path(file)?;
+    if active_font().as_deref() == Some(file) {
+        restore_default()?;
+    }
+    if path.is_file() {
+        fs::remove_file(path)?;
+    }
+    Ok(())
+}
+
+pub fn active_font() -> Option<String> {
+    Some(config::get_str(CFG_FONT)).filter(|s| !s.is_empty())
+}
+
+// ---------------------------------------------------------------- Roblox'a uygulama
+
+fn asset_id(ext: &str) -> String {
+    format!("rbxasset://fonts/{CUSTOM_STEM}.{ext}")
+}
+
+fn is_emoji_family(path: &Path, obj: &JObj) -> bool {
+    let n = path.file_stem().unwrap_or_default().to_string_lossy().to_lowercase();
+    let inner = obj.get("name").and_then(Value::as_str).unwrap_or("").to_lowercase();
+    n.contains("emoji") || inner.contains("emoji")
+}
+
+fn family_files(d: &RobloxDir) -> Result<Vec<PathBuf>> {
+    let dir = families_dir(d);
+    let Ok(rd) = fs::read_dir(&dir) else { bail!("Roblox font klasörü bulunamadı.") };
+    let mut v: Vec<PathBuf> = rd
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.is_file() && p.extension().is_some_and(|e| e.eq_ignore_ascii_case("json")))
+        .collect();
+    v.sort();
+    if v.is_empty() {
+        bail!("Roblox font aile dosyaları bulunamadı.");
+    }
+    Ok(v)
+}
+
+fn references_custom(text: &str) -> bool {
+    text.contains(&format!("rbxasset://fonts/{CUSTOM_STEM}."))
+}
+
+/// `faces[].assetId` değerlerini `target`'a çevirir. Değişiklik olduysa yeni metni döndürür.
+pub fn rewrite_family(text: &str, target: &str) -> Option<String> {
+    let mut obj = json::parse_object(text.trim_start_matches('\u{feff}'))?;
+    let faces = obj.get_mut("faces")?.as_array_mut()?;
+    let mut changed = false;
+    for face in faces.iter_mut().filter_map(Value::as_object_mut) {
+        if face.get("assetId").and_then(Value::as_str) != Some(target) {
+            face.insert("assetId".into(), Value::String(target.into()));
+            changed = true;
+        }
+    }
+    changed.then(|| serde_json::to_string_pretty(&Value::Object(obj)).unwrap_or_default())
+}
+
+fn apply_to(d: &RobloxDir, font_path: &Path) -> Result<usize> {
+    let Some(ext) = ext_of(font_path) else { bail!("Geçersiz font dosyası.") };
+    let buf = fs::read(font_path)?;
+    validate_font(&buf)?;
+    let families = family_files(d)?;
+    let fonts = fonts_dir(d);
+    for e in EXTENSIONS {
+        let _ = fs::remove_file(fonts.join(format!("{CUSTOM_STEM}.{e}")));
+    }
+    fs::write(fonts.join(format!("{CUSTOM_STEM}.{ext}")), &buf)?;
+
+    let backup = backup_root().join(&d.version);
+    fs::create_dir_all(&backup)?;
+    let target = asset_id(&ext);
+    let mut changed = 0;
+    for path in families {
+        let Ok(text) = fs::read_to_string(&path) else { continue };
+        let Some(obj) = json::parse_object(text.trim_start_matches('\u{feff}')) else { continue };
+        if is_emoji_family(&path, &obj) {
+            continue;
+        }
+        let name = path.file_name().expect("dosya adı");
+        // Yalnızca dokunulmamış orijinali yedekle (yeniden uygulamada üzerine yazma).
+        if !backup.join(name).is_file() && !references_custom(&text) {
+            fs::write(backup.join(name), &text)?;
+        }
+        if let Some(new_text) = rewrite_family(&text, &target) {
+            fs::write(&path, new_text)?;
+            changed += 1;
+        }
+    }
+    Ok(changed)
+}
+
+fn restore_on(d: &RobloxDir) -> Result<usize> {
+    let backup = backup_root().join(&d.version);
+    let mut restored = 0;
+    if let Ok(rd) = fs::read_dir(&backup) {
+        for e in rd.flatten() {
+            let p = e.path();
+            let Some(name) = p.file_name() else { continue };
+            if p.is_file() && families_dir(d).is_dir() {
+                fs::copy(&p, families_dir(d).join(name))?;
+                restored += 1;
+            }
+        }
+    }
+    let leftover = family_files(d)
+        .unwrap_or_default()
+        .iter()
+        .filter(|p| fs::read_to_string(p).is_ok_and(|t| references_custom(&t)))
+        .count();
+    if leftover > 0 {
+        bail!("{leftover} font dosyasının yedeği bulunamadı; Roblox'u yeniden yüklemek ya da bir sonraki Roblox güncellemesi bunları düzeltir.");
+    }
+    for e in EXTENSIONS {
+        let _ = fs::remove_file(fonts_dir(d).join(format!("{CUSTOM_STEM}.{e}")));
+    }
+    let _ = fs::remove_dir_all(&backup);
+    Ok(restored)
+}
+
+/// Artık var olmayan Roblox sürümlerinin yedeklerini siler.
+fn prune_backups(dirs: &[RobloxDir]) {
+    let keep: HashSet<&str> = dirs.iter().map(|d| d.version.as_str()).collect();
+    let Ok(rd) = fs::read_dir(backup_root()) else { return };
+    for e in rd.flatten() {
+        if !keep.contains(e.file_name().to_string_lossy().as_ref()) {
+            let _ = fs::remove_dir_all(e.path());
+        }
+    }
+}
+
+/// Kütüphanedeki fontu aktif Roblox sürümüne uygular. Değiştirilen aile sayısını döndürür.
+pub fn apply_font(file: &str) -> Result<usize> {
+    let path = library_path(file)?;
+    if !path.is_file() {
+        bail!("Font dosyası bulunamadı.");
+    }
+    let dirs = detector::roblox_dirs();
+    let Some(active) = dirs.first() else { bail!("Roblox bulunamadı.") };
+    with_apply_lock(|| {
+        let n = apply_to(active, &path)?;
+        config::with(|c| {
+            c.insert(CFG_FONT.into(), file.into());
+            c.insert(CFG_FONT_VERSION.into(), active.version.clone().into());
+        });
+        config::save();
+        prune_backups(&dirs);
+        Ok(n)
+    })
+}
+
+/// Roblox'un kendi fontlarına döner.
+pub fn restore_default() -> Result<usize> {
+    let r = match detector::current() {
+        Some(active) => with_apply_lock(|| restore_on(&active)),
+        None => Ok(0),
+    };
+    config::with(|c| {
+        c.insert(CFG_FONT.into(), "".into());
+        c.insert(CFG_FONT_VERSION.into(), "".into());
+    });
+    config::save();
+    r
+}
+
+/// Otomatik onarım: font seçiliyse ve Roblox güncellendiyse (ya da dosyalar geri alındıysa)
+/// fontu yeniden uygular. `Some(sonuç)` yalnızca bir uygulama denendiğinde döner.
+pub fn maybe_reapply(dirs: &[RobloxDir]) -> Option<Result<usize>> {
+    let active = dirs.first()?;
+    let file = active_font()?;
+    if !config::with(|c| c.get("autoReinstall") != Some(&Value::Bool(false))) {
+        return None;
+    }
+    let path = library_path(&file).ok()?;
+    if !path.is_file() {
+        return None;
+    }
+    let ext = ext_of(&path)?;
+    let installed = fonts_dir(active).join(format!("{CUSTOM_STEM}.{ext}")).is_file();
+    if installed && config::get_str(CFG_FONT_VERSION) == active.version {
+        return None;
+    }
+    let r = with_apply_lock(|| apply_to(active, &path));
+    match &r {
+        Ok(_) => {
+            config::set_key(CFG_FONT_VERSION, active.version.clone().into());
+            prune_backups(dirs);
+        }
+        Err(e) => log_error(&format!("Font yeniden uygulanamadı: {e}")),
+    }
+    Some(r)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Gerekli tablolarla en küçük sfnt: cmap, head ve "Test Font" adlı name tablosu.
+    pub fn tiny_font() -> Vec<u8> {
+        let name_str: Vec<u8> = "Test Font".encode_utf16().flat_map(|u| u.to_be_bytes()).collect();
+        let mut name = Vec::new();
+        for v in [0u16, 1, 6 + 12] {
+            name.extend_from_slice(&v.to_be_bytes());
+        }
+        for v in [3u16, 1, 0x409, 4, name_str.len() as u16, 0] {
+            name.extend_from_slice(&v.to_be_bytes());
+        }
+        name.extend_from_slice(&name_str);
+        let tables: [(&[u8; 4], Vec<u8>); 3] = [(b"cmap", vec![0; 4]), (b"head", vec![0; 54]), (b"name", name)];
+        let mut out = vec![0, 1, 0, 0];
+        out.extend_from_slice(&(tables.len() as u16).to_be_bytes());
+        out.extend_from_slice(&[0; 6]);
+        let mut off = 12 + tables.len() * 16;
+        let mut body = Vec::new();
+        for (tag, data) in &tables {
+            out.extend_from_slice(*tag);
+            out.extend_from_slice(&[0; 4]);
+            out.extend_from_slice(&(off as u32).to_be_bytes());
+            out.extend_from_slice(&(data.len() as u32).to_be_bytes());
+            body.extend_from_slice(data);
+            off += data.len();
+        }
+        out.extend(body);
+        out
+    }
+
+    #[test]
+    fn validates_and_names_fonts() {
+        let f = tiny_font();
+        assert!(validate_font(&f).is_ok());
+        assert_eq!(font_display_name(&f).as_deref(), Some("Test Font"));
+        assert!(validate_font(b"wOFF0000000000000").is_err());
+        assert!(validate_font(&f[..30]).is_err());
+        let mut bad = f.clone();
+        bad[12 + 16 + 12] = 0xFF; // head tablosunun uzunluğu dosyayı aşar
+        assert!(validate_font(&bad).is_err());
+    }
+
+    #[test]
+    fn rewrites_family_faces() {
+        let text = r#"{"name":"Gotham","faces":[{"name":"Regular","weight":400,"style":"normal","assetId":"rbxasset://fonts/GothamSSm-Book.otf"},{"name":"Bold","weight":700,"style":"normal","assetId":"rbxasset://fonts/GothamSSm-Bold.otf"}]}"#;
+        let target = asset_id("ttf");
+        let out = rewrite_family(text, &target).unwrap();
+        assert!(references_custom(&out));
+        assert_eq!(out.matches(&target).count(), 2);
+        assert!(out.contains("\"weight\": 700"));
+        assert!(rewrite_family(&out, &target).is_none(), "ikinci kez değişiklik yok");
+        assert!(rewrite_family("{}", &target).is_none());
+    }
+
+    #[test]
+    fn apply_and_restore_round_trip() {
+        let root = std::env::temp_dir().join(format!("rbxcs-font-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        if std::env::var_os("RBXCS_DATA_DIR").is_none() {
+            std::env::set_var("RBXCS_DATA_DIR", root.join("data"));
+        }
+        let vdir = root.join("version-abc");
+        let fam = vdir.join("content").join("fonts").join("families");
+        fs::create_dir_all(&fam).unwrap();
+        let gotham = r#"{"name":"Gotham","faces":[{"name":"Regular","weight":400,"style":"normal","assetId":"rbxasset://fonts/GothamSSm-Book.otf"}]}"#;
+        let emoji = r#"{"name":"TwemojiMozilla","faces":[{"name":"Regular","weight":400,"style":"normal","assetId":"rbxasset://fonts/TwemojiMozilla.ttf"}]}"#;
+        fs::write(fam.join("Gotham.json"), gotham).unwrap();
+        fs::write(fam.join("TwemojiMozilla.json"), emoji).unwrap();
+        let font = root.join("my.ttf");
+        fs::write(&font, tiny_font()).unwrap();
+        let d = RobloxDir {
+            mtime: 0.0,
+            version: "version-abc".into(),
+            version_dir: vdir.clone(),
+            cursor_dir: vdir.clone(),
+            exe_path: vdir.join("x.exe"),
+            has_executable: false,
+            is_running: false,
+        };
+
+        assert_eq!(apply_to(&d, &font).unwrap(), 1);
+        assert!(vdir.join("content/fonts/RBXCSCustomFont.ttf").is_file());
+        assert!(references_custom(&fs::read_to_string(fam.join("Gotham.json")).unwrap()));
+        assert_eq!(fs::read_to_string(fam.join("TwemojiMozilla.json")).unwrap(), emoji, "emoji dokunulmaz");
+        // yeniden uygulama orijinal yedeği bozmaz
+        assert_eq!(apply_to(&d, &font).unwrap(), 0);
+
+        restore_on(&d).unwrap();
+        assert_eq!(fs::read_to_string(fam.join("Gotham.json")).unwrap(), gotham);
+        assert!(!vdir.join("content/fonts/RBXCSCustomFont.ttf").exists());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn library_names_are_plain_files() {
+        assert!(library_path("a.ttf").is_ok());
+        assert!(library_path("../a.ttf").is_err());
+        assert!(library_path("x\\a.ttf").is_err());
+        assert!(library_path("a.exe").is_err());
+        assert_eq!(sanitize_stem("My Font (1)"), "My-Font--1");
+    }
+}
