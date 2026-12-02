@@ -26,6 +26,7 @@ fn path_data(name: &str) -> Option<String> {
         "restore" => s("M3.5 12a8.5 8.5 0 1 0 2.6-6.1 M3.5 4.5v4.8h4.8"),
         "pack" => s("M21 8 12 3 3 8v8l9 5 9-5z m-18 0 9 5 9-5M12 13v8"),
         "refresh" => s("M20 12a8 8 0 1 1-2.5-5.8 M20 4v5h-5"),
+        "font" => s("M5 7V5h14v2 M12 5v14 M9 19h6"),
         "home" => s("M3.5 11.2 12 3.8l8.5 7.4V20a1 1 0 0 1-1 1H15v-6H9v6H4.5a1 1 0 0 1-1-1z"),
         "anim" => s("m5 3 14 8-6 1.8L9.5 19z M15 15.5 20 21"),
         "settings" => Some(format!("M4 7h9M17 7h3M4 17h3M11 17h9 {} {}", circle(15.0, 7.0, 2.0), circle(9.0, 17.0, 2.0))),

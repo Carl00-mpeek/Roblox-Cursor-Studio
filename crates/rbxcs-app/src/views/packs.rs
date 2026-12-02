@@ -223,7 +223,7 @@ impl App {
             .filter(|p| q.is_empty() || p.name.to_lowercase().contains(&q) || p.tags.iter().any(|t| t.to_lowercase().contains(&q)))
             .collect();
         items.sort_by(|a, b| b.favorite.cmp(&a.favorite).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
-        egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+        egui::ScrollArea::vertical().id_salt("page-packs").auto_shrink([false, false]).show(ui, |ui| {
             if items.is_empty() {
                 ui.label(theme::muted(if animated_tab { t("no_anim_packs") } else { t("no_packs") }, 13.0));
                 return;
@@ -261,7 +261,7 @@ impl App {
 
     fn pack_card(&mut self, ui: &mut Ui, p: &PackInfo) {
         let is_active = self.packs.active.as_deref() == Some(p.name.as_str());
-        k::card(ui, 12.0, 16, is_active.then(theme::accent), |ui| {
+        k::card(ui, 12.0, theme::R_CARD, is_active.then(theme::accent), |ui| {
             ui.set_width(ui.available_width());
             let (thumb, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 110.0), Sense::hover());
             ui.painter().rect_filled(thumb, 12, argb(0x40, 0, 0, 0));

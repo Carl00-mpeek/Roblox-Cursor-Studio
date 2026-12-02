@@ -53,8 +53,78 @@ fn load_active_images() -> BTreeMap<&'static str, RgbaImage> {
     out
 }
 
+/// Hazır renkler (Boya modu). Beyaz da var: renkli bir imleci beyaza çevirmek için.
+const PRESETS: [ci::Rgb; 9] = [
+    [0xFF, 0xFF, 0xFF],
+    [0xEF, 0x44, 0x44],
+    [0xF9, 0x73, 0x16],
+    [0xFA, 0xCC, 0x15],
+    [0x22, 0xC5, 0x5E],
+    [0x22, 0xD3, 0xEE],
+    [0x3B, 0x82, 0xF6],
+    [0x8B, 0x5C, 0xF6],
+    [0xEC, 0x48, 0x99],
+];
+
+/// Renk değiştirme denetimleri (düzenleyici ve toplu renk değiştirici ortak). Değiştiyse `true`.
+fn recolor_controls(ui: &mut Ui, id: &str, rc: &mut ci::Recolor) -> bool {
+    let mut changed = false;
+    let w = ui.available_width();
+    let (paint, hue) = (t("recolor_paint"), t("recolor_hue"));
+    let mut mode = usize::from(rc.mode == ci::ColorMode::Hue);
+    let desc = if rc.mode == ci::ColorMode::Paint { "recolor_paint_desc" } else { "recolor_hue_desc" };
+    let seg = ui.scope(|ui| k::segments(ui, id, &[paint.as_str(), hue.as_str()], &mut mode, w));
+    if seg.inner {
+        rc.mode = if mode == 0 { ci::ColorMode::Paint } else { ci::ColorMode::Hue };
+        changed = true;
+    }
+    seg.response.on_hover_text(t(desc));
+    ui.add_space(12.0);
+    match rc.mode {
+        ci::ColorMode::Paint => {
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+                for c in PRESETS {
+                    if k::swatch(ui, rgb_color(c), rc.color == c, 28.0).clicked() {
+                        rc.color = c;
+                        changed = true;
+                    }
+                }
+                let mut custom = rgb_color(rc.color);
+                let resp = egui::color_picker::color_edit_button_srgba(ui, &mut custom, egui::color_picker::Alpha::Opaque);
+                if resp.on_hover_text(t("recolor_custom")).changed() {
+                    rc.color = [custom.r(), custom.g(), custom.b()];
+                    changed = true;
+                }
+            });
+        }
+        ci::ColorMode::Hue => {
+            k::hue_strip(ui, w);
+            ui.add_space(2.0);
+            let mut h = rc.hue as f64;
+            if k::slider(ui, &mut h, 0.0..=359.0, 1.0, w).changed() {
+                rc.hue = h as i32;
+                changed = true;
+            }
+        }
+    }
+    ui.add_space(10.0);
+    // Güç: etiket, kaydırıcı ve değer tek satırda.
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 10.0;
+        ui.label(theme::muted(t("recolor_strength"), 12.0));
+        let mut st = rc.strength * 100.0;
+        if k::slider(ui, &mut st, 0.0..=100.0, 5.0, (w - 110.0).max(80.0)).changed() {
+            rc.strength = st / 100.0;
+            changed = true;
+        }
+        ui.label(theme::muted(crate::loc::tf("recolor_strength_value", &[("n", &((rc.strength * 100.0).round() as i32))]), 12.0));
+    });
+    changed
+}
+
 fn group(ui: &mut Ui, title: &str, right: impl FnOnce(&mut Ui), body: impl FnOnce(&mut Ui)) {
-    k::card(ui, 12.0, 12, None, |ui| {
+    k::card(ui, 12.0, theme::R_CARD, None, |ui| {
         ui.set_width(ui.available_width());
         ui.horizontal(|ui| {
             ui.label(theme::text(title, 13.0, W::Bold, theme::TEXT));
@@ -79,8 +149,8 @@ pub struct Editor {
     outline: bool,
     shadow: bool,
     thickness: f64,
-    variations: Vec<(i32, TextureHandle)>,
-    show_variations: bool,
+    /// Renk anahtarı kapatılıp açılınca son ayar geri gelsin.
+    last_recolor: ci::Recolor,
     help_open: bool,
     busy: Arc<AtomicBool>,
 }
@@ -111,8 +181,7 @@ impl Editor {
             outline: false,
             shadow: false,
             thickness: 2.0,
-            variations: Vec::new(),
-            show_variations: false,
+            last_recolor: ci::Recolor::default(),
             help_open: false,
             busy: Arc::new(AtomicBool::new(false)),
         };
@@ -155,7 +224,7 @@ impl Editor {
         if let Some(tex) = &self.tex {
             ui.painter().image(tex.id(), stage, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
         }
-        ui.painter().rect_stroke(stage, 12, Stroke::new(1.0, theme::LINE), StrokeKind::Inside);
+        ui.painter().rect_stroke(stage, theme::R_INNER, Stroke::new(1.0, theme::LINE), StrokeKind::Inside);
         let resp = resp.on_hover_cursor(CursorIcon::Move);
         if resp.dragged() {
             let d = resp.drag_delta();
@@ -236,56 +305,19 @@ impl Editor {
             });
         });
         // renk + efektler
-        let mut colorize = self.st.colorize;
-        let mut colorize_changed = false;
+        let mut recolor_on = self.st.recolor.is_some();
+        let mut recolor_toggled = false;
         group(
             ui,
             &t("editor_color"),
-            |ui| colorize_changed = k::switch(ui, &mut colorize),
+            |ui| recolor_toggled = k::switch(ui, &mut recolor_on),
             |ui| {
-                ui.label(theme::muted(t("colorize"), 12.0));
-                ui.label(theme::muted(t("hue"), 12.0));
-                let mut hue = self.st.hue as f64;
-                let w = ui.available_width();
-                if k::slider(ui, &mut hue, 0.0..=359.0, 1.0, w).changed() {
-                    self.st.hue = hue as i32;
-                    if self.st.colorize {
+                if let Some(rc) = self.st.recolor.as_mut() {
+                    if recolor_controls(ui, "editor", rc) {
+                        self.last_recolor = *rc;
                         self.dirty = true;
                     }
-                }
-                if k::icon_button(ui, Btn::Small, "palette", &t("color_variations")).clicked() {
-                    self.variations = (0..24)
-                        .map(|i| {
-                            let h = (i as f64 * 360.0 / 24.0).round() as i32;
-                            let mut v = self.st.clone();
-                            v.colorize = true;
-                            v.hue = h;
-                            (h, upload(ui.ctx(), &format!("var{h}"), &ci::render_layer(&v, ci::EDITOR_SIZE)))
-                        })
-                        .collect();
-                    self.show_variations = true;
-                }
-                if self.show_variations {
-                    let mut pick = None;
-                    ui.horizontal_wrapped(|ui| {
-                        ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
-                        for (h, tex) in &self.variations {
-                            let (r, resp) = ui.allocate_exact_size(Vec2::splat(40.0), Sense::click());
-                            k::checker(ui.painter(), r, 4.0, 6);
-                            ui.painter().image(tex.id(), r.shrink(2.0), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
-                            if resp.hovered() {
-                                ui.painter().rect_stroke(r, 6, Stroke::new(1.0, theme::accent()), StrokeKind::Inside);
-                            }
-                            if resp.on_hover_text(format!("{h}°")).clicked() {
-                                pick = Some(*h);
-                            }
-                        }
-                    });
-                    if let Some(h) = pick {
-                        self.st.colorize = true;
-                        self.st.hue = h;
-                        self.dirty = true;
-                    }
+                    ui.add_space(12.0);
                 }
                 ui.label(theme::text(t("editor_effects"), 12.0, W::Semi, theme::TEXT));
                 let mut fx = false;
@@ -317,8 +349,8 @@ impl Editor {
                 }
             },
         );
-        if colorize_changed {
-            self.st.colorize = colorize;
+        if recolor_toggled {
+            self.st.recolor = recolor_on.then_some(self.last_recolor);
             self.dirty = true;
         }
         // yardım
@@ -384,6 +416,12 @@ impl Dialog for Editor {
             ui.add_space(20.0);
             ui.vertical(|ui| self.right(ui, app));
         });
+        DlgResult::Keep
+    }
+    fn has_footer(&self) -> bool {
+        true
+    }
+    fn footer(&mut self, ui: &mut Ui, app: &mut App) -> DlgResult {
         let mut res = DlgResult::Keep;
         let busy = self.busy.load(Ordering::SeqCst);
         let mut save = false;
@@ -405,8 +443,8 @@ impl Dialog for Editor {
 pub struct ColorChanger {
     images: BTreeMap<&'static str, RgbaImage>,
     previews: Vec<(&'static str, TextureHandle)>,
-    hue: f64,
-    drawn_hue: i32,
+    rc: ci::Recolor,
+    drawn: Option<ci::Recolor>,
     busy: Arc<AtomicBool>,
 }
 
@@ -417,7 +455,7 @@ impl ColorChanger {
             app.info(t("color_changer_none"));
             return;
         }
-        app.open(ColorChanger { images, previews: Vec::new(), hue: 0.0, drawn_hue: -1, busy: Arc::new(AtomicBool::new(false)) });
+        app.open(ColorChanger { images, previews: Vec::new(), rc: ci::Recolor::default(), drawn: None, busy: Arc::new(AtomicBool::new(false)) });
     }
 }
 
@@ -429,44 +467,25 @@ impl Dialog for ColorChanger {
         560.0
     }
     fn body(&mut self, ui: &mut Ui, app: &mut App) -> DlgResult {
-        let hue = self.hue as i32;
-        if hue != self.drawn_hue {
-            self.drawn_hue = hue;
-            self.previews = self.images.iter().map(|(k, img)| (*k, upload(ui.ctx(), &format!("cc-{k}"), &ci::colorized(img, hue)))).collect();
+        if self.drawn != Some(self.rc) {
+            self.drawn = Some(self.rc);
+            let rc = self.rc;
+            self.previews = self.images.iter().map(|(k, img)| (*k, upload(ui.ctx(), &format!("cc-{k}"), &ci::recolored(img, &rc)))).collect();
         }
-        ui.add(egui::Label::new(theme::muted(t("color_changer_help"), 12.0)).wrap());
-        ui.add_space(12.0);
         let previews = self.previews.clone();
         k::uniform_grid(ui, &previews, previews.len().max(1), 8.0, |ui, _, (kind, tex)| {
-            k::card(ui, 10.0, 12, None, |ui| {
+            k::card(ui, 8.0, theme::R_CARD, None, |ui| {
                 ui.set_width(ui.available_width());
                 ui.vertical_centered(|ui| {
-                    let (r, _) = ui.allocate_exact_size(Vec2::splat(80.0), Sense::hover());
+                    let (r, _) = ui.allocate_exact_size(Vec2::splat(64.0), Sense::hover());
                     k::checker(ui.painter(), r, 5.0, 8);
-                    k::paint_fit(ui.painter(), tex.id(), tex.size_vec2(), r, Vec2::splat(64.0));
-                    ui.add_space(6.0);
+                    k::paint_fit(ui.painter(), tex.id(), tex.size_vec2(), r, Vec2::splat(52.0));
+                    ui.add_space(4.0);
                     ui.label(theme::muted(cursor_name(kind), 12.0));
                 });
             });
         });
-        ui.add_space(12.0);
-        ui.label(theme::muted(t("hue"), 12.0));
-        let w = ui.available_width();
-        k::slider(ui, &mut self.hue, 0.0..=359.0, 1.0, w);
-        ui.add_space(10.0);
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
-            for i in 0..12 {
-                let h = (i as f64 * 360.0 / 12.0).round();
-                let c = rgb_color(ci::hsl_to_rgb(h / 360.0, 0.7, 0.55));
-                let (r, resp) = ui.allocate_exact_size(Vec2::splat(28.0), Sense::click());
-                ui.painter().rect_filled(r, 8, c);
-                ui.painter().rect_stroke(r, 8, Stroke::new(1.0, argb(0x40, 0xFF, 0xFF, 0xFF)), StrokeKind::Inside);
-                if resp.on_hover_text(format!("{h}°")).on_hover_cursor(CursorIcon::PointingHand).clicked() {
-                    self.hue = h;
-                }
-            }
-        });
+        recolor_controls(ui, "bulk", &mut self.rc);
         let mut res = DlgResult::Keep;
         let busy = self.busy.load(Ordering::SeqCst);
         let mut apply = false;
@@ -480,10 +499,11 @@ impl Dialog for ColorChanger {
             let images = self.images.clone();
             let busy = self.busy.clone();
             let id = app.current_modal;
+            let rc = self.rc;
             spawn(
                 move || -> Result<(), String> {
                     for (kind, img) in &images {
-                        let png = ci::colorized(img, hue).to_png().map_err(|e| e.to_string())?;
+                        let png = ci::recolored(img, &rc).to_png().map_err(|e| e.to_string())?;
                         save_processed(kind, &png)?;
                     }
                     cursor_manager::apply_current_to_roblox().map(|_| ()).map_err(|e| e.to_string())

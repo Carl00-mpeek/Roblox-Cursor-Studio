@@ -131,10 +131,16 @@ pub fn serialize(
     Ok(pngzip::build_zip(&entries))
 }
 
-/// .ani yalnızca yapısal olarak tutarlı RIFF/ACON imleç animasyonu olabilir.
+/// .ani yalnızca yapısal olarak tutarlı RIFF/ACON imleç animasyonu olabilir (paket içi boyut sınırıyla).
 pub fn is_valid_ani(buf: &[u8]) -> bool {
+    buf.len() <= MAX_ANI_BYTES && is_valid_ani_structure(buf)
+}
+
+/// Boyut sınırı olmadan yapısal ANI doğrulaması. Elle seçilen .ani dosyaları da Windows'un
+/// imleç yükleyicisine verilmeden önce bundan geçer.
+pub fn is_valid_ani_structure(buf: &[u8]) -> bool {
     let len = buf.len();
-    if !(12..=MAX_ANI_BYTES).contains(&len) {
+    if len < 12 {
         return false;
     }
     if ascii(buf, 0, 4) != b"RIFF" || ascii(buf, 8, 4) != b"ACON" {

@@ -13,7 +13,7 @@ RBX Cursor Studio is an independent, community-made tool — **not affiliated wi
 
 ---
 
-**Current version: 6.1.0**
+**Current version: 7.0.0**
 
 ## 🎬 Demo video
 
@@ -21,6 +21,15 @@ RBX Cursor Studio is an independent, community-made tool — **not affiliated wi
 [▶️ Watch the demo video](https://www.youtube.com/watch?v=YOUR_VIDEO_ID)
 
 ---
+
+## 🆕 What's New in 7.0.0
+
+- **Roblox font changer** — a new **Font** page: keep a font library (add any .ttf/.otf, "Find fonts" opens Google Fonts), preview it live, pick a separate font for bold text, and use it everywhere or only in the font families you choose. Originals are backed up and the font is re-applied after Roblox updates
+- **New color changer** — **Paint** turns any cursor into the color you pick (white cursors too) while keeping shading and the dark outline; **Shift hue** rotates colorful cursors; preset colors and a strength slider
+- **Cleaner, calmer design** — flat buttons, no divider lines, fewer captions (hover a title for details), sliding dock and page transitions, cursor card buttons that slide out from under "Select"
+- **Settings reorganized** into General, Appearance, Effects and Automation; new **System color** theme (follows your Windows accent color), background dim / blur / plain, and **Reduce animations**
+- **Safer** — stricter pack names (no more accidental data loss), hardened .ani and image loading
+- Crash log: if the app closes unexpectedly, details are written to `error.log` and you're told on the next start
 
 ## 🆕 What's New in 6.1.0
 
@@ -89,11 +98,14 @@ Try cursors at true size on a mock Roblox-style scene: HUD, Play button, chat bo
 ### 🔄 Roblox update handling
 Detects the newest Roblox client folder. With Auto-Reinstall on, your saved cursors come back after Roblox updates. Back up and restore originals in one click.
 
-### 🌈 Bulk color changer
-Recolor every active cursor with a single hue — size and position stay put.
+### 🔤 Roblox font changer
+Replace the in-game font with any .ttf or .otf from the new **Font** page ("Find fonts" opens Google Fonts): keep a small font library, preview it live (including Turkish letters), pick a separate font for bold text, and use it everywhere or only in the font families you choose. Originals are backed up, emoji fonts are left alone, "Restore Default" brings Roblox's fonts back, and with Auto-Reinstall on the font is re-applied after Roblox updates.
+
+### 🌈 Color changer
+Recolor every active cursor at once, or one cursor in the editor. **Paint** turns the cursor into the color you pick (white cursors too) while keeping its shading and dark outline; **Shift hue** rotates the colors of colorful cursors. A strength slider blends with the original.
 
 ### 🎬 Personalization & ⚙️ Settings
-Swap the app background, pick a color theme (blue, purple, red, pink, yellow), switch English / Turkish instantly, launch on Windows startup, minimize to the tray on close, and see the detected Roblox version — all from Settings.
+Swap the app background, pick a color theme (blue, purple, red, pink, yellow), switch English / Turkish instantly, launch on Windows startup, minimize to the tray on close, all from Settings, now grouped into General, Appearance, Effects and Automation tabs.
 
 ### 💻 Platform
 A small Setup installer or a single ~8 MB portable exe. Native Windows app written in Rust with no runtime dependencies: one process, low RAM and CPU use. The animated cursor engine runs inside the app and only while it's needed. Source is public under a noncommercial license.
@@ -132,7 +144,7 @@ cargo build --release -p rbxcs-app
 # → target/release/rbx-cursor-studio.exe
 ```
 
-Pushing a `v*` tag (e.g. `v6.1.0`, matching `version` in the root `Cargo.toml`) makes GitHub Actions build the exe and attach it to a Release. See [ARCHITECTURE.md](ARCHITECTURE.md) for how the code is organised.
+Pushing a `v*` tag (e.g. `v7.0.0`, matching `version` in the root `Cargo.toml`) makes GitHub Actions build the exe and attach it to a Release. See [ARCHITECTURE.md](ARCHITECTURE.md) for how the code is organised.
 
 ---
 
@@ -143,7 +155,7 @@ The app isn't signed yet. Once you own a code-signing certificate, sign the buil
 
 RBX Cursor Studio is free. Your support helps keep updates and new features coming.
 
-[☕ Buy me a coffee](https://buymeacoffee.com/rbxcursor)
+[☕ Buy me a coffee](https://buymeacoffee.com/carl00)
 
 ---
 

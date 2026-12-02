@@ -1,6 +1,7 @@
 //! Sayfalar (C# `HomeView`, `PacksView`, `AnimView`, `SettingsView`) ve ortak parçalar.
 
 pub mod anim;
+pub mod fonts;
 pub mod home;
 pub mod packs;
 pub mod settings;

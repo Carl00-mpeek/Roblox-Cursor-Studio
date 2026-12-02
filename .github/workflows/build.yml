@@ -1,10 +1,10 @@
 name: Derle ve yayınla
 # Windows sunucusunda Rust uygulamasını derler, testleri çalıştırır; taşınabilir exe ve Setup (kurulum) üretir.
-#  1) "v" ile başlayan bir tag push'layınca (örn. v6.1.0) Setup, Portable ve SHA256SUMS.txt bir GitHub
+#  1) "v" ile başlayan bir tag push'layınca (örn. v7.0.0) Setup, Portable ve SHA256SUMS.txt bir GitHub
 #     Release'e eklenir; SHA-256 özetleri sürüm notlarına da tablo olarak yazılır.
-#     Tag, kök Cargo.toml içindeki [workspace.package] version ile başlamalı (v6.1.0 <-> 6.1.0);
+#     Tag, kök Cargo.toml içindeki [workspace.package] version ile başlamalı (v7.0.0 <-> 7.0.0);
 #     sonuna _hotfix, -beta gibi ek gelebilir.
-#     Örnek:  git tag v6.1.0 && git push origin v6.1.0
+#     Örnek:  git tag v7.0.0 && git push origin v7.0.0
 #  2) Actions sekmesinden "Run workflow" ile elle de çalışır; çıktı Artifacts olarak indirilir.
 #  3) Dallara push'larda ve PR'larda yalnızca derleme + test yapılır (exe yine Artifacts'ta).
 on:
@@ -95,7 +95,7 @@ jobs:
           if (@($lines).Count -ne 2) { throw 'Setup ve Portable exe bekleniyordu' }
           $lines | Set-Content out/SHA256SUMS.txt -Encoding utf8
       - name: Artifact olarak yükle
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: RBX-Cursor-Studio-${{ steps.ver.outputs.version }}
           path: out/*
@@ -133,3 +133,34 @@ jobs:
             gh release create $tag $files --title "RBX Cursor Studio $tag" --notes-file notes.md --generate-notes
           }
           if ($LASTEXITCODE -ne 0) { throw 'Release oluşturulamadı / güncellenemedi' }
+
+  # Uygulamayı Linux'ta Wine ile açıp her sayfanın ekran görüntüsünü alır (tasarımı Windows'a
+  # geçmeden, telefondan bile kontrol etmek için). Görüntüler "ekran-goruntuleri" artifact'indedir.
+  screenshots:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Kodu indir
+        uses: actions/checkout@v6
+      - name: Rust araç zincirini kur
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-gnu
+      - name: Cargo önbelleği
+        uses: Swatinem/rust-cache@v2
+      - name: Wine ve araçları kur
+        run: |
+          sudo dpkg --add-architecture i386
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends wine64 xvfb imagemagick xdotool x11-utils \
+            fonts-inter fonts-dejavu-core fonts-dejavu-extra fontconfig gcc-mingw-w64-x86-64
+      - name: Windows için derle
+        run: cargo build --release --locked -p rbxcs-app --target x86_64-pc-windows-gnu
+      - name: Ekran görüntülerini al
+        run: tests/screenshots/run.sh target/x86_64-pc-windows-gnu/release/rbx-cursor-studio.exe screenshots
+      - name: Artifact olarak yükle
+        uses: actions/upload-artifact@v7
+        with:
+          name: ekran-goruntuleri
+          path: screenshots/*.png
+          if-no-files-found: error

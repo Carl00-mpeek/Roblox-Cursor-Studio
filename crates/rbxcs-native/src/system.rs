@@ -19,13 +19,14 @@ use windows_sys::Win32::Foundation::{
     CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, ERROR_BROKEN_PIPE, ERROR_PIPE_BUSY, ERROR_PIPE_CONNECTED, HANDLE,
     INVALID_HANDLE_VALUE,
 };
-use windows_sys::Win32::Storage::FileSystem::{ReadFile, PIPE_ACCESS_INBOUND};
+use windows_sys::Win32::Storage::FileSystem::{ReadFile, FILE_FLAG_FIRST_PIPE_INSTANCE, PIPE_ACCESS_INBOUND};
 use windows_sys::Win32::System::Pipes::{
-    ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, WaitNamedPipeW, PIPE_READMODE_BYTE, PIPE_TYPE_BYTE, PIPE_WAIT,
+    ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, WaitNamedPipeW, PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS,
+    PIPE_TYPE_BYTE, PIPE_WAIT,
 };
 use windows_sys::Win32::System::Registry::{
     RegCloseKey, RegCreateKeyExW, RegDeleteValueW, RegOpenKeyExW, RegQueryValueExW, RegSetValueExW, HKEY,
-    HKEY_CURRENT_USER, KEY_READ, KEY_WRITE, REG_EXPAND_SZ, REG_OPTION_NON_VOLATILE, REG_SZ,
+    HKEY_CURRENT_USER, KEY_READ, KEY_WRITE, REG_DWORD, REG_EXPAND_SZ, REG_OPTION_NON_VOLATILE, REG_SZ,
 };
 use windows_sys::Win32::System::Threading::{CreateMutexW, ReleaseMutex};
 use windows_sys::Win32::System::WindowsProgramming::GetUserNameW;
@@ -96,6 +97,13 @@ impl Key {
         }
     }
 
+    fn get_dword(&self, name: &str) -> Option<u32> {
+        let n = wide(name);
+        let (mut ty, mut v, mut size) = (0u32, 0u32, 4u32);
+        let rc = unsafe { RegQueryValueExW(self.0, n.as_ptr(), std::ptr::null(), &mut ty, &mut v as *mut u32 as *mut u8, &mut size) };
+        (rc == 0 && ty == REG_DWORD && size == 4).then_some(v)
+    }
+
     fn set_str(&self, name: &str, value: &str) -> std::io::Result<()> {
         let n = wide(name);
         let v = wide(value);
@@ -121,6 +129,14 @@ impl Drop for Key {
             RegCloseKey(self.0);
         }
     }
+}
+
+// ---------------- Windows vurgu rengi ----------------
+
+/// Windows'ta seçili vurgu rengi (RGB). `DWM\AccentColor` 0xAABBGGRR biçimindedir.
+pub fn accent_color() -> Option<[u8; 3]> {
+    let v = Key::open(r"Software\Microsoft\Windows\DWM")?.get_dword("AccentColor")?;
+    Some([v as u8, (v >> 8) as u8, (v >> 16) as u8])
 }
 
 // ---------------- Windows başlangıcında açılma ----------------
@@ -197,6 +213,38 @@ fn user_name() -> String {
         return String::from_utf16_lossy(&buf[..len as usize - 1]);
     }
     std::env::var("USERNAME").unwrap_or_default()
+}
+
+/// Karşılama için kullanıcının adı: Windows'taki görünen adın ilk kelimesi (ör. "Ayşe Yılmaz" →
+/// "Ayşe"), yoksa oturum açma adı. Bulunamazsa boş.
+pub fn greeting_name() -> String {
+    use windows_sys::Win32::Security::Authentication::Identity::{GetUserNameExW, NameDisplay};
+    static NAME: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    NAME.get_or_init(|| {
+        let mut buf = [0u16; 256];
+        let mut len = buf.len() as u32;
+        let display = if unsafe { GetUserNameExW(NameDisplay, buf.as_mut_ptr(), &mut len) } != 0 {
+            String::from_utf16_lossy(&buf[..(len as usize).min(buf.len())])
+        } else {
+            String::new()
+        };
+        let raw = if display.trim().is_empty() { user_name() } else { display };
+        first_name(&raw)
+    })
+    .clone()
+}
+
+/// Görünen addan karşılamada kullanılacak kısım: ilk kelime, ilk harfi büyük; e-posta ya da
+/// alan adı biçimindeyse (`ad@…`, `ALAN\ad`) yalnızca ad kısmı.
+fn first_name(raw: &str) -> String {
+    let s = raw.rsplit('\\').next().unwrap_or(raw);
+    let s = s.split('@').next().unwrap_or(s);
+    let word = s.split_whitespace().next().unwrap_or("").chars().take(24).collect::<String>();
+    let mut c = word.chars();
+    match c.next() {
+        Some(f) => f.to_uppercase().chain(c).collect(),
+        None => String::new(),
+    }
 }
 
 /// C#'taki kimlik: SHA-256(kullanıcı adı + "|RBXCursorStudio") büyük harf onaltılık ilk 16 karakter.
@@ -317,8 +365,10 @@ fn serve_once(name: &[u16], stop: &AtomicBool) -> std::io::Result<Option<String>
     let h = unsafe {
         CreateNamedPipeW(
             name.as_ptr(),
-            PIPE_ACCESS_INBOUND,
-            PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT,
+            // Her turda önceki örnek kapatıldığı için pipe'ın tek örneği bizimkidir; aynı adı önceden
+            // açmış başka bir süreç varsa (pipe ele geçirme) oluşturma başarısız olur. Ağdan bağlanan istemciler reddedilir.
+            PIPE_ACCESS_INBOUND | FILE_FLAG_FIRST_PIPE_INSTANCE,
+            PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
             1,
             0,
             4096,
@@ -366,6 +416,15 @@ fn serve_once(name: &[u16], stop: &AtomicBool) -> std::io::Result<Option<String>
 mod tests {
     use super::*;
     use std::sync::mpsc::channel;
+
+    #[test]
+    fn greeting_names() {
+        assert_eq!(first_name("Ayşe Yılmaz"), "Ayşe");
+        assert_eq!(first_name("demha"), "Demha");
+        assert_eq!(first_name("DESKTOP-1\\oyuncu"), "Oyuncu");
+        assert_eq!(first_name("ali@outlook.com"), "Ali");
+        assert_eq!(first_name("  "), "");
+    }
 
     #[test]
     fn instance_id_matches_csharp_format() {

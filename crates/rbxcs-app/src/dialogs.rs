@@ -87,7 +87,7 @@ impl NewPack {
 
 fn cursor_list_card(ui: &mut Ui, title: &str, hint: &str, rows: &[(String, String)], checks: &mut [bool]) {
     ui.add_space(14.0);
-    k::card(ui, 14.0, 14, None, |ui| {
+    k::card(ui, 14.0, theme::R_CARD, None, |ui| {
         ui.set_width(ui.available_width());
         ui.spacing_mut().item_spacing.y = 6.0;
         ui.label(theme::text(title, 13.0, W::Bold, theme::TEXT));
@@ -281,7 +281,7 @@ impl Dialog for BulkExport {
     fn body(&mut self, ui: &mut Ui, app: &mut App) -> DlgResult {
         ui.add(egui::Label::new(theme::muted(t("export_packs_bulk_desc"), 12.0)).wrap());
         ui.add_space(12.0);
-        k::card(ui, 14.0, 14, None, |ui| {
+        k::card(ui, 14.0, theme::R_CARD, None, |ui| {
             ui.set_width(ui.available_width());
             ui.spacing_mut().item_spacing.y = 6.0;
             if k::checkbox(ui, &mut self.all, theme::text(t("export_packs_select_all"), 13.0, W::Semi, theme::TEXT)) {
@@ -474,7 +474,7 @@ impl Dialog for Changelog {
         640.0
     }
     fn body(&mut self, ui: &mut Ui, _app: &mut App) -> DlgResult {
-        egui::Frame::new().fill(theme::FIELD).stroke(egui::Stroke::new(1.0, theme::LINE)).corner_radius(10).inner_margin(12).show(ui, |ui| {
+        egui::Frame::new().fill(theme::FIELD).stroke(egui::Stroke::new(1.0, theme::LINE)).corner_radius(theme::R_CONTROL).inner_margin(12).show(ui, |ui| {
             egui::ScrollArea::vertical().max_height(420.0).show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.add(egui::Label::new(egui::RichText::new(&self.notes).font(egui::FontId::monospace(12.0)).color(theme::TEXT)).wrap().selectable(true));

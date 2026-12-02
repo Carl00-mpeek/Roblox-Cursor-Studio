@@ -1,7 +1,6 @@
 //! Tema (C# `ThemeManager` + `Theme.xaml`): vurgu paletleri, sabit renkler ve yazı tipleri.
 
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
 
 use eframe::egui::{self, Color32, FontData, FontDefinitions, FontFamily, FontId, RichText};
 
@@ -24,23 +23,50 @@ pub const PALETTES: [(&str, Palette); 5] = [
     ("yellow", Palette { accent: hex(0xEAB308), hi: hex(0xFDE047), lo: hex(0xCA8A04) }),
 ];
 
-static CURRENT: AtomicUsize = AtomicUsize::new(2);
+/// "Sistem" teması: Windows'un vurgu rengini izler.
+pub const SYSTEM: &str = "system";
 
-pub fn palette_of(name: &str) -> Palette {
-    PALETTES.iter().find(|(n, _)| *n == name).map(|(_, p)| *p).unwrap_or(PALETTES[2].1)
+static ACTIVE: RwLock<(&str, Palette)> = RwLock::new(("red", PALETTES[2].1));
+
+fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
+    let m = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t).round() as u8;
+    Color32::from_rgb(m(a.r(), b.r()), m(a.g(), b.g()), m(a.b(), b.b()))
+}
+
+/// Tek bir renkten palet: çok koyu ya da çok açık sistem renkleri koyu zeminde okunur olacak
+/// şekilde orta tona çekilir.
+pub fn palette_from(c: Color32) -> Palette {
+    let luma = 0.2126 * c.r() as f32 + 0.7152 * c.g() as f32 + 0.0722 * c.b() as f32;
+    let accent = if luma < 70.0 {
+        mix(c, Color32::WHITE, 0.35)
+    } else if luma > 200.0 {
+        mix(c, Color32::BLACK, 0.3)
+    } else {
+        c
+    };
+    Palette { accent, hi: mix(accent, Color32::WHITE, 0.45), lo: mix(accent, Color32::BLACK, 0.25) }
+}
+
+/// Windows vurgu renginden palet (okunamazsa `None`).
+pub fn system_palette() -> Option<Palette> {
+    rbxcs_native::system::accent_color().map(|[r, g, b]| palette_from(Color32::from_rgb(r, g, b)))
 }
 
 pub fn apply(name: &str) {
-    let i = PALETTES.iter().position(|(n, _)| *n == name).unwrap_or(2);
-    CURRENT.store(i, Ordering::Relaxed);
+    let next = if name == SYSTEM {
+        system_palette().map(|p| (SYSTEM, p))
+    } else {
+        PALETTES.iter().find(|(n, _)| *n == name).copied()
+    };
+    *ACTIVE.write().unwrap_or_else(|e| e.into_inner()) = next.unwrap_or(PALETTES[2]);
 }
 
 pub fn current_name() -> &'static str {
-    PALETTES[CURRENT.load(Ordering::Relaxed)].0
+    ACTIVE.read().unwrap_or_else(|e| e.into_inner()).0
 }
 
 fn pal() -> Palette {
-    PALETTES[CURRENT.load(Ordering::Relaxed)].1
+    ACTIVE.read().unwrap_or_else(|e| e.into_inner()).1
 }
 
 pub fn with_alpha(c: Color32, a: u8) -> Color32 {
@@ -73,6 +99,16 @@ pub fn accent_border() -> Color32 {
 pub fn accent_fill() -> (Color32, Color32) {
     (with_alpha(pal().accent, 0xB3), with_alpha(pal().accent, 0x66))
 }
+
+// Köşe yuvarlaklığı ölçeği (CarlUI ilkesi: içteki köşe dıştakinden küçüktür).
+/// Düğme, giriş alanı, açılır menü, küçük kutular.
+pub const R_CONTROL: u8 = 10;
+/// Kart içindeki önizleme sahneleri.
+pub const R_INNER: u8 = 10;
+/// Kartlar ve seçilebilir kutucuklar.
+pub const R_CARD: u8 = 14;
+/// Paneller, ayar bölümleri ve diyaloglar.
+pub const R_PANEL: u8 = 18;
 
 pub const TEXT: Color32 = hex(0xFAFAFA);
 pub const MUTED: Color32 = hex(0xA1A1AA);
@@ -186,6 +222,9 @@ pub fn install_fonts(ctx: &egui::Context) {
 
 /// Genel egui görünümü (koyu, Segoe UI boyutları, alan renkleri).
 pub fn install_style(ctx: &egui::Context) {
+    // Uygulama hep koyu: Windows açık temadaysa egui açık stile geçip açılır menüleri ve
+    // metin kutularını açık renk çiziyordu (aşağıdaki ayarlar yalnızca etkin stile uygulanır).
+    ctx.set_theme(egui::Theme::Dark);
     ctx.global_style_mut(|style| {
         use egui::TextStyle as T;
         style.text_styles = [
@@ -211,15 +250,15 @@ pub fn install_style(ctx: &egui::Context) {
         v.text_edit_bg_color = Some(FIELD);
         v.window_stroke = egui::Stroke::new(1.0, LINE);
         v.window_corner_radius = egui::CornerRadius::same(12);
-        v.menu_corner_radius = egui::CornerRadius::same(9);
+        v.menu_corner_radius = egui::CornerRadius::same(R_CONTROL);
         v.hyperlink_color = accent_hi();
         v.widgets.noninteractive.bg_stroke = egui::Stroke::new(1.0, LINE);
         v.widgets.inactive.bg_fill = argb(0x24, 0xFF, 0xFF, 0xFF);
         v.widgets.inactive.weak_bg_fill = argb(0x24, 0xFF, 0xFF, 0xFF);
         v.widgets.inactive.bg_stroke = egui::Stroke::new(1.0, LINE);
-        v.widgets.inactive.corner_radius = egui::CornerRadius::same(9);
-        v.widgets.hovered.corner_radius = egui::CornerRadius::same(9);
-        v.widgets.active.corner_radius = egui::CornerRadius::same(9);
+        v.widgets.inactive.corner_radius = egui::CornerRadius::same(R_CONTROL);
+        v.widgets.hovered.corner_radius = egui::CornerRadius::same(R_CONTROL);
+        v.widgets.active.corner_radius = egui::CornerRadius::same(R_CONTROL);
         v.widgets.hovered.weak_bg_fill = argb(0x33, 0xFF, 0xFF, 0xFF);
         v.widgets.hovered.bg_fill = argb(0x33, 0xFF, 0xFF, 0xFF);
         v.widgets.hovered.bg_stroke = egui::Stroke::new(1.0, argb(0x44, 0xFF, 0xFF, 0xFF));

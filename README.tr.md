@@ -13,7 +13,7 @@ RBX Cursor Studio bağımsız, topluluk yapımı bir araçtır — **Roblox Corp
 
 ---
 
-**Güncel sürüm: 6.1.0**
+**Güncel sürüm: 7.0.0**
 
 ## 🎬 Tanıtım videosu
 
@@ -21,6 +21,15 @@ RBX Cursor Studio bağımsız, topluluk yapımı bir araçtır — **Roblox Corp
 [▶️ Tanıtım videosunu izle](https://www.youtube.com/watch?v=YOUR_VIDEO_ID)
 
 ---
+
+## 🆕 7.0.0 ile gelenler
+
+- **Roblox font değiştirici** — yeni **Font** sayfası: bir font kütüphanesi tut (istediğin .ttf/.otf'yi ekle; "Font bul" Google Fonts'u açar), canlı önizle, kalın yazılar için ayrı font seç, fontu her yerde ya da yalnızca seçtiğin yazı ailelerinde kullan. Orijinaller yedeklenir, Roblox güncellenince font yeniden uygulanır
+- **Yeni renk değiştirici** — **Boya** imleci seçtiğin renge çevirir (beyaz imleçler dahil), gölgeleri ve koyu kenarı korur; **Ton kaydır** renkli imleçlerin renklerini döndürür; hazır renkler ve güç ayarı
+- **Daha sade tasarım** — düz düğmeler, ara çizgiler yok, daha az küçük yazı (ayrıntı için başlığın üzerine gel), kayan alt menü ve sayfa geçişleri, "Seç"in altından süzülen kart düğmeleri
+- **Ayarlar yeniden düzenlendi**: Genel, Görünüm, Efektler, Otomasyon; yeni **Sistem rengi** teması (Windows vurgu rengini izler), arkaplan karartma / bulanıklık / sade ve **Animasyonları azalt**
+- **Daha güvenli** — paket adlarında sıkı kontrol (yanlışlıkla veri silme yok), daha sağlam .ani ve görsel yükleme
+- Çökme kaydı: uygulama beklenmedik şekilde kapanırsa ayrıntılar `error.log`'a yazılır ve bir sonraki açılışta haber verilir
 
 ## 🆕 6.1.0 ile gelenler
 
@@ -94,11 +103,14 @@ Sahte bir Roblox tarzı sahnede gerçek boyutta dene: HUD, OYNA butonu, sohbet k
 ### 🔄 Roblox güncelleme desteği
 En yeni istemci klasörünü otomatik bulur. Otomatik Düzeltme açıkken Roblox güncellenince kayıtlı imleçlerin geri gelir. Orijinalleri tek tıkla yedekle / geri yükle.
 
-### 🌈 Toplu renk değiştirici
-Aktif tüm imleçleri tek bir tonla boya — boyut ve konum yerinde kalır.
+### 🔤 Roblox font değiştirici
+Yeni **Font** sayfasından oyundaki yazı tipini istediğin .ttf ya da .otf ile değiştir ("Font bul" Google Fonts'u açar): küçük bir font kütüphanesi tut, canlı önizle (Türkçe harfler dahil), kalın yazılar için ayrı bir font seç, fontu her yerde ya da yalnızca seçtiğin yazı ailelerinde kullan. Orijinaller yedeklenir, emoji fontlarına dokunulmaz, "Varsayılana Dön" Roblox'un fontlarını geri getirir; Otomatik Düzeltme açıkken Roblox güncellenince font yeniden uygulanır.
+
+### 🌈 Renk değiştirici
+Aktif tüm imleçleri bir kerede ya da düzenleyicide tek bir imleci yeniden renklendir. **Boya** imleci seçtiğin renge çevirir (beyaz imleçler dahil), gölgeleri ve koyu kenarı korur; **Ton kaydır** renkli imleçlerin renklerini döndürür. Güç kaydırıcısı orijinalle karıştırır.
 
 ### 🎬 Kişiselleştirme ve ⚙️ ayarlar
-Arkaplanı değiştir, renk teması seç (mavi, mor, kırmızı, pembe, sarı), Türkçe / İngilizce anında geç, Windows başlangıcında aç, kapatınca tepsiye küçült, algılanan Roblox sürümünü gör — hepsi Ayarlar’da.
+Arkaplanı değiştir, renk teması seç (mavi, mor, kırmızı, pembe, sarı), Türkçe / İngilizce anında geç, Windows başlangıcında aç, kapatınca tepsiye küçült, hepsi Ayarlar’da; artık Genel, Görünüm, Efektler ve Otomasyon sekmelerinde gruplu.
 
 ### 💻 Platform
 Küçük bir Setup kurulumu ya da tek bir ~8 MB'lık taşınabilir exe. Rust ile yazılmış, hiçbir çalışma zamanına ihtiyaç duymayan yerel bir Windows uygulaması: tek süreç, düşük RAM ve işlemci kullanımı. Animasyonlu imleç motoru uygulamanın içinde ve yalnızca gerektiğinde çalışır. Kaynak açık, ticari olmayan lisans.
@@ -137,7 +149,7 @@ cargo build --release -p rbxcs-app
 # → target/release/rbx-cursor-studio.exe
 ```
 
-`v*` ile başlayan bir tag push'larsan (örn. `v6.1.0`, kök `Cargo.toml` içindeki `version` ile aynı olmalı) GitHub Actions exe'yi derleyip bir Release'e ekler. Kodun düzeni için [ARCHITECTURE.md](ARCHITECTURE.md).
+`v*` ile başlayan bir tag push'larsan (örn. `v7.0.0`, kök `Cargo.toml` içindeki `version` ile aynı olmalı) GitHub Actions exe'yi derleyip bir Release'e ekler. Kodun düzeni için [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ---
 
@@ -148,7 +160,7 @@ Uygulama henüz imzalı değil. Bir kod imzalama sertifikan olunca derlenen exe'
 
 RBX Cursor Studio ücretsiz. Desteğin güncellemelerin ve yeni özelliklerin devam etmesine yardım eder.
 
-[☕ Bana bir kahve ısmarla](https://buymeacoffee.com/rbxcursor)
+[☕ Bana bir kahve ısmarla](https://buymeacoffee.com/carl00)
 
 ---
 

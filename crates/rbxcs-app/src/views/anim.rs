@@ -177,10 +177,7 @@ impl App {
         k::header_row(
             ui,
             |ui| {
-                ui.spacing_mut().item_spacing.y = 6.0;
-                ui.label(theme::title(t("animcursor_title"), 28.0));
-                ui.set_max_width(760.0);
-                ui.add(egui::Label::new(theme::muted(t("animcursor_desc"), 13.0)).wrap());
+                ui.label(theme::title(t("animcursor_title"), 28.0)).on_hover_text(t("animcursor_desc"));
             },
             |ui| {
                 ui.spacing_mut().item_spacing.x = 10.0;
@@ -198,7 +195,7 @@ impl App {
         );
         ui.add_space(16.0);
 
-        egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+        egui::ScrollArea::vertical().id_salt("page-anim").auto_shrink([false, false]).show(ui, |ui| {
             let cfg = self.anim.cfg.clone();
             let assigned = STATES.iter().filter(|k| !ani_of(&cfg, k).is_empty()).count();
             k::panel(ui, 22.0, |ui| {
@@ -226,12 +223,12 @@ impl App {
         let has = !ani.is_empty();
         let img = self.home.info.as_ref().and_then(|i| i.files.get(kind).cloned().flatten());
         let live = app::anim().enabled() && app::anim().last_state() == kind;
-        k::card(ui, 12.0, 16, has.then(theme::accent), |ui| {
+        k::card(ui, 12.0, theme::R_CARD, has.then(theme::accent), |ui| {
             ui.set_width(ui.available_width());
             let (stage, _) = ui.allocate_exact_size(vec2(ui.available_width(), 120.0), Sense::hover());
             let p = ui.painter();
-            p.rect_filled(stage, 12, if has { theme::accent_faint() } else { argb(0x40, 0, 0, 0) });
-            p.rect_stroke(stage, 12, Stroke::new(1.0, theme::LINE), StrokeKind::Inside);
+            p.rect_filled(stage, theme::R_INNER, if has { theme::accent_faint() } else { argb(0x40, 0, 0, 0) });
+            p.rect_stroke(stage, theme::R_INNER, Stroke::new(1.0, theme::LINE), StrokeKind::Inside);
             match img.as_ref().and_then(|f| self.tex.file(ui.ctx(), f, 256, true)) {
                 Some((tex, size)) => k::paint_fit(ui.painter(), tex, size, stage, Vec2::splat(80.0)),
                 None => app::paint_center_text(ui, stage, "—", 22.0, theme::MUTED),
@@ -401,11 +398,10 @@ impl App {
         let anim_key = config::with(|c| c.str_or("animToggleKey", "Control+Alt+0").to_string());
         ui.columns(2, |cols| {
             let ui = &mut cols[0];
-            k::card(ui, 16.0, 16, None, |ui| {
+            k::card(ui, 16.0, theme::R_CARD, None, |ui| {
                 ui.set_width(ui.available_width());
                 ui.spacing_mut().item_spacing.y = 8.0;
-                ui.label(theme::text(t("animcursor_global_title"), 14.0, W::Bold, theme::TEXT));
-                ui.add(egui::Label::new(theme::muted(t("animcursor_global_desc"), 12.0)).wrap());
+                ui.label(theme::text(t("animcursor_global_title"), 14.0, W::Bold, theme::TEXT)).on_hover_text(t("animcursor_global_desc"));
                 let ms = self.anim.follow.max(1.0);
                 field_head(ui, &t("animcursor_track_interval"), Some(format!("{} ms (~{} Hz)", ms as i64, (1000.0 / ms).round() as i64)));
                 let w = ui.available_width();
@@ -415,11 +411,10 @@ impl App {
                 ui.add(egui::Label::new(theme::muted(t("animcursor_track_hint"), 12.0)).wrap());
             });
             let ui = &mut cols[1];
-            k::card(ui, 16.0, 16, None, |ui| {
+            k::card(ui, 16.0, theme::R_CARD, None, |ui| {
                 ui.set_width(ui.available_width());
                 ui.spacing_mut().item_spacing.y = 8.0;
-                ui.label(theme::text(t("animcursor_toggle_title"), 14.0, W::Bold, theme::TEXT));
-                ui.add(egui::Label::new(theme::muted(t("animcursor_toggle_desc"), 12.0)).wrap());
+                ui.label(theme::text(t("animcursor_toggle_title"), 14.0, W::Bold, theme::TEXT)).on_hover_text(t("animcursor_toggle_desc"));
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 10.0;
                     let label = rbxcs_native::hotkeys::label(&anim_key);

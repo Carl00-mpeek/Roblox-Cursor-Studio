@@ -130,8 +130,15 @@ pub fn now_ms() -> f64 {
     chrono::Utc::now().timestamp_millis() as f64
 }
 
+/// error.log bu boyutu aşınca `error.old.log` olarak döndürülür (en fazla ~2 × 1 MB disk).
+const MAX_LOG_BYTES: u64 = 1024 * 1024;
+
 pub fn log_error(text: &str) {
     let _g = LOG_GATE.lock().unwrap_or_else(|e| e.into_inner());
+    let log = &paths().error_log;
+    if fs::metadata(log).is_ok_and(|m| m.len() > MAX_LOG_BYTES) {
+        let _ = fs::rename(log, log.with_file_name("error.old.log"));
+    }
     let line = format!("[{}] {text}\n", now_iso());
     if let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).open(&paths().error_log) {
         let _ = f.write_all(line.as_bytes());
@@ -139,7 +146,7 @@ pub fn log_error(text: &str) {
 }
 
 // ---------- config.json ----------
-pub const THEMES: [&str; 5] = ["blue", "purple", "red", "pink", "yellow"];
+pub const THEMES: [&str; 6] = ["blue", "purple", "red", "pink", "yellow", "system"];
 pub const TRAIL_STYLES: [&str; 7] = ["classic", "stars", "sparkles", "smoke", "fire", "hearts", "rainbow"];
 
 pub fn defaults() -> JObj {
@@ -147,6 +154,9 @@ pub fn defaults() -> JObj {
         "theme": "red",
         "accent": "#e11d48",
         "background": "background.png",
+        "backgroundDim": 0,
+        "backgroundBlur": false,
+        "reduceMotion": false,
         "lastPack": "",
         "windowBounds": { "width": 1200, "height": 760 },
         "autoReinstall": true,
@@ -159,7 +169,7 @@ pub fn defaults() -> JObj {
         "quickSwitch": { "1": "", "2": "", "3": "" },
         "quickSwitchKeys": { "1": "Control+Alt+1", "2": "Control+Alt+2", "3": "Control+Alt+3" },
         "animToggleKey": "Control+Alt+0",
-        "applyLastPackOnLaunch": false,
+        "applyLastPackOnLaunch": true,
         "schedulerEnabled": false,
         "schedulerMode": "random",
         "schedulerIntervalMin": 30,
@@ -188,14 +198,47 @@ pub fn defaults() -> JObj {
 
 static CONFIG: Mutex<Option<JObj>> = Mutex::new(None);
 
+/// Ayar dosyası biçiminin sürümü. Varsayılanlar ya da anlamlar değiştiğinde artırılır ve
+/// `migrate`'e o sürüme geçişi yapan adım eklenir; her adım bir kez, sırayla çalışır.
+pub const CONFIG_VERSION: u64 = 1;
+const VERSION_KEY: &str = "configVersion";
+
+/// `from` sürümündeki ayarları `CONFIG_VERSION`'a taşır. Değişiklik yaptıysa `true`.
+pub fn migrate(cfg: &mut JObj, from: u64) -> bool {
+    if from >= CONFIG_VERSION {
+        return false;
+    }
+    for v in from + 1..=CONFIG_VERSION {
+        migrate_step(cfg, v);
+    }
+    cfg.insert(VERSION_KEY.into(), Value::from(CONFIG_VERSION));
+    true
+}
+
+/// Tek bir sürüme geçiş. Yeni adım eklerken: `if version == 2 { … }`.
+/// - 1: sürüm numarası ilk kez yazılıyor; ayarların anlamı değişmedi.
+fn migrate_step(_cfg: &mut JObj, _version: u64) {}
+
 fn read_from_disk() -> JObj {
     let mut cfg = defaults();
     let path = &paths().config_path;
+    // Dosya yoksa ilk kurulumdur: geçiş gerekmez, güncel sürümle başlar.
+    let mut from = CONFIG_VERSION;
     if path.exists() {
-        match fs::read_to_string(path).map(|t| json::parse_object(&t)) {
-            Ok(Some(o)) => cfg.merge(&o),
+        match fs::read_to_string(path).map(|t| json::parse_object(t.trim_start_matches('\u{feff}'))) {
+            Ok(Some(o)) => {
+                from = o.get(VERSION_KEY).and_then(Value::as_u64).unwrap_or(0);
+                cfg.merge(&o);
+            }
             Ok(None) => log_error("config.json okunamadı (geçersiz JSON)"),
             Err(e) => log_error(&format!("config.json: {e}")),
+        }
+    }
+    cfg.insert(VERSION_KEY.into(), Value::from(CONFIG_VERSION.max(from)));
+    if migrate(&mut cfg, from) {
+        // Kilit altındayız; `save()` yerine doğrudan yaz.
+        if let Err(e) = write_atomic(path, &json::stringify_obj(&cfg)) {
+            log_error(&format!("config.json kaydedilemedi: {e}"));
         }
     }
     cfg
@@ -254,4 +297,18 @@ pub fn theme() -> String {
 
 pub fn language() -> &'static str {
     if with(|c| c.str_or("language", "en") == "tr") { "tr" } else { "en" }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn migrates_once_and_stamps_version() {
+        let mut c = JObj::new();
+        assert!(migrate(&mut c, 0));
+        assert_eq!(c.get(VERSION_KEY).and_then(Value::as_u64), Some(CONFIG_VERSION));
+        assert!(!migrate(&mut c, CONFIG_VERSION));
+        assert!(!migrate(&mut c, CONFIG_VERSION + 1), "gelecek sürümün dosyasına dokunulmaz");
+    }
 }

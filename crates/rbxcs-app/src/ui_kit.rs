@@ -32,20 +32,21 @@ impl Btn {
         }
     }
 
-    /// (dolgu üst, dolgu alt, kenar)
-    fn colors(self) -> (Color32, Color32, Color32) {
-        let neutral = (argb(0x24, 0xFF, 0xFF, 0xFF), argb(0x0F, 0xFF, 0xFF, 0xFF), argb(0x38, 0xFF, 0xFF, 0xFF));
-        let (at, ab) = theme::accent_fill();
-        let accent = (at, ab, theme::accent_border());
+    /// (dolgu, kenar). Düz renkler: degrade ve parlama çizgisi yok (CarlUI). Vurgu tek renk
+    /// dolgudur; nötr düğme beyazın düşük saydamlığıyla, yıkıcı düğme kırmızı yazıyla ayrılır.
+    fn colors(self) -> (Color32, Color32) {
+        let neutral = (argb(0x17, 0xFF, 0xFF, 0xFF), argb(0x14, 0xFF, 0xFF, 0xFF));
         match self {
-            Btn::Ghost | Btn::Small => neutral,
-            Btn::Tab(false) => neutral,
-            Btn::Primary | Btn::PrimarySmall | Btn::Tab(true) | Btn::Nav(true) => accent,
-            Btn::Danger => (argb(0x59, 0xF4, 0x3F, 0x5E), argb(0x2E, 0xF4, 0x3F, 0x5E), argb(0x8C, 0xFB, 0x71, 0x85)),
-            Btn::Discord => (argb(0x6B, 0x58, 0x65, 0xF2), argb(0x38, 0x58, 0x65, 0xF2), argb(0x8C, 0x72, 0x89, 0xFF)),
-            Btn::Donate => (argb(0x70, 0xFF, 0xD6, 0x78), argb(0x42, 0xFF, 0xAA, 0x3C), argb(0xB3, 0xFF, 0xDC, 0x8C)),
-            Btn::Flat | Btn::Close | Btn::Nav(false) => (Color32::TRANSPARENT, Color32::TRANSPARENT, Color32::TRANSPARENT),
+            Btn::Ghost | Btn::Small | Btn::Danger | Btn::Tab(false) => neutral,
+            Btn::Primary | Btn::PrimarySmall | Btn::Tab(true) | Btn::Nav(true) => (theme::accent(), Color32::TRANSPARENT),
+            Btn::Discord => (argb(0xD9, 0x58, 0x65, 0xF2), Color32::TRANSPARENT),
+            Btn::Donate => (argb(0x33, 0xFF, 0xD6, 0x78), argb(0x40, 0xFF, 0xD6, 0x78)),
+            Btn::Flat | Btn::Close | Btn::Nav(false) => (Color32::TRANSPARENT, Color32::TRANSPARENT),
         }
+    }
+
+    fn radius(self) -> u8 {
+        theme::R_CONTROL
     }
 
     fn font_size(self) -> f32 {
@@ -69,7 +70,11 @@ pub fn button_ex(ui: &mut Ui, style: Btn, icon: Option<&str>, label: &str, color
     let label = strip_icon_prefix(label);
     let pad = style.padding();
     let fsize = style.font_size();
-    let fg = color.unwrap_or(theme::TEXT);
+    let fg = color.unwrap_or(match style {
+        Btn::Danger => theme::BAD,
+        Btn::Donate => theme::hex_color("#FFD678").unwrap_or(theme::TEXT),
+        _ => theme::TEXT,
+    });
     let galley = (!label.is_empty()).then(|| ui.painter().layout_no_wrap(label.to_string(), theme::font(fsize, W::Semi), fg));
     let icon_sz = if icon.is_some() { fsize + 3.0 } else { 0.0 };
     let gap = if icon.is_some() && galley.is_some() { 7.0 } else { 0.0 };
@@ -81,25 +86,21 @@ pub fn button_ex(ui: &mut Ui, style: Btn, icon: Option<&str>, label: &str, color
     if ui.is_rect_visible(rect) {
         let enabled = ui.is_enabled();
         let fade = |c: Color32| if enabled { c } else { c.gamma_multiply(0.45) };
-        let (top, bottom, border) = style.colors();
-        let r = CornerRadius::same(14);
+        let (fill, border) = style.colors();
+        let r = CornerRadius::same(style.radius());
         let p = ui.painter();
-        if top.a() > 0 || bottom.a() > 0 {
-            vgradient_rounded(p, rect, 14.0, fade(top), fade(bottom));
+        if fill.a() > 0 {
+            p.rect_filled(rect, r, fade(fill));
         }
         if border.a() > 0 {
             p.rect_stroke(rect, r, Stroke::new(1.0, fade(border)), StrokeKind::Inside);
-            // ince iç parlama çizgisi
-            let y = rect.top() + 1.5;
-            p.line_segment([pos2(rect.left() + 10.0, y), pos2(rect.right() - 10.0, y)], Stroke::new(1.0, fade(argb(0x2E, 0xFF, 0xFF, 0xFF))));
         }
         if enabled && resp.hovered() {
             let hover = match style {
                 Btn::Close => Color32::from_rgb(0xE1, 0x1D, 0x48),
-                Btn::Flat | Btn::Nav(false) => argb(0x22, 0xFF, 0xFF, 0xFF),
-                _ => argb(0x1F, 0xFF, 0xFF, 0xFF),
+                _ => argb(0x1A, 0xFF, 0xFF, 0xFF),
             };
-            p.rect_filled(rect.shrink(if border.a() > 0 { 1.0 } else { 0.0 }), r, hover);
+            p.rect_filled(rect, r, hover);
         }
         let mut x = rect.center().x - content.x / 2.0;
         let cy = rect.center().y;
@@ -118,6 +119,13 @@ pub fn button_ex(ui: &mut Ui, style: Btn, icon: Option<&str>, label: &str, color
     } else {
         resp
     }
+}
+
+/// Vurgulu (aktif) hap zemini — `Btn::Nav(true)` ile aynı görünüm; alt menüdeki kayan
+/// gösterge için düğmeden bağımsız çizilir.
+pub fn paint_accent_pill(p: &egui::Painter, rect: Rect) {
+    let (fill, _) = Btn::Nav(true).colors();
+    p.rect_filled(rect, CornerRadius::same(Btn::Nav(true).radius()), fill);
 }
 
 pub fn button(ui: &mut Ui, style: Btn, label: &str) -> Response {
@@ -227,7 +235,7 @@ pub fn panel<R>(ui: &mut Ui, padding: f32, add: impl FnOnce(&mut Ui) -> R) -> R 
     egui::Frame::new()
         .fill(glass_fill())
         .stroke(Stroke::new(1.0, theme::LINE))
-        .corner_radius(18)
+        .corner_radius(theme::R_PANEL)
         .inner_margin(padding)
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
@@ -273,6 +281,104 @@ pub fn switch(ui: &mut Ui, on: &mut bool) -> bool {
     p.circle_filled(pos2(x, rect.center().y), 10.0, Color32::WHITE);
     resp.on_hover_cursor(egui::CursorIcon::PointingHand);
     changed
+}
+
+/// Hedefe üstel yaklaşan değer (CarlUI `tween::to`): her karede kalan farkın bir kısmı
+/// kapanır; ilk görülen değer doğrudan hedefte başlar. Hareket sürerken yeniden çizim ister.
+static REDUCED_MOTION: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// "Animasyonları azalt": geçişler beklemeden son haline geçer. egui'nin kendi animasyonları
+/// (anahtar, açılır menü) için de süre sıfırlanır.
+pub fn set_reduced_motion(ctx: &egui::Context, on: bool) {
+    REDUCED_MOTION.store(on, std::sync::atomic::Ordering::Relaxed);
+    ctx.global_style_mut(|s| s.animation_time = if on { 0.0 } else { 1.0 / 12.0 });
+}
+
+pub fn reduced_motion() -> bool {
+    REDUCED_MOTION.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+pub fn tween(ui: &Ui, id: egui::Id, target: f32, speed: f32) -> f32 {
+    if reduced_motion() {
+        ui.ctx().data_mut(|d| d.insert_temp(id, target));
+        return target;
+    }
+    let dt = ui.input(|i| i.stable_dt).clamp(0.0, 0.1);
+    let cur = ui.ctx().data_mut(|d| *d.get_temp_mut_or(id, target));
+    let next = if (target - cur).abs() < 0.5 { target } else { cur + (target - cur) * (1.0 - (-speed * dt).exp()) };
+    ui.ctx().data_mut(|d| d.insert_temp(id, next));
+    if next != target {
+        ui.ctx().request_repaint();
+    }
+    next
+}
+
+/// Bölümlü seçim (CarlUI Segments): eşit hücreler, seçili hücrenin altında kayan vurgu hapı.
+/// Seçim değiştiyse `true`.
+pub fn segments(ui: &mut Ui, id_salt: &str, items: &[&str], selected: &mut usize, width: f32) -> bool {
+    let n = items.len().max(1);
+    let (rect, _) = ui.allocate_exact_size(vec2(width, 32.0), Sense::hover());
+    let id = egui::Id::unique(("segments", id_salt));
+    let p = ui.painter().clone();
+    p.rect_filled(rect, 9, argb(0x0F, 0xFF, 0xFF, 0xFF));
+    p.rect_stroke(rect, 9, Stroke::new(1.0, argb(0x14, 0xFF, 0xFF, 0xFF)), StrokeKind::Inside);
+    let cell_w = (rect.width() - 6.0) / n as f32;
+    let cell = |i: usize| Rect::from_min_size(pos2(rect.left() + 3.0 + cell_w * i as f32, rect.top() + 3.0), vec2(cell_w, rect.height() - 6.0));
+    let x = tween(ui, id, cell((*selected).min(n - 1)).left(), 15.0);
+    let pill = Rect::from_min_size(pos2(x, rect.top() + 3.0), vec2(cell_w, rect.height() - 6.0));
+    p.rect_filled(pill, 7, theme::accent());
+    let mut changed = false;
+    for (i, label) in items.iter().enumerate() {
+        let r = cell(i);
+        let resp = ui.interact(r, id.with(i), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+        let on = i == *selected;
+        if resp.hovered() && !on {
+            p.rect_filled(r, 7, argb(0x14, 0xFF, 0xFF, 0xFF));
+        }
+        if resp.clicked() && !on {
+            *selected = i;
+            changed = true;
+        }
+        let color = if on { Color32::WHITE } else { argb(0xC0, 0xFF, 0xFF, 0xFF) };
+        p.text(r.center(), Align2::CENTER_CENTER, *label, theme::font(13.0, if on { W::Semi } else { W::Regular }), color);
+    }
+    changed
+}
+
+/// Renk örneği (yuvarlak kare); seçiliyse vurgu halkası.
+pub fn swatch(ui: &mut Ui, color: Color32, selected: bool, size: f32) -> Response {
+    let (r, resp) = ui.allocate_exact_size(Vec2::splat(size), Sense::click());
+    let p = ui.painter();
+    let inner = if selected { r.shrink(3.0) } else { r.shrink(1.0) };
+    p.rect_filled(inner, 6, color);
+    p.rect_stroke(inner, 6, Stroke::new(1.0, argb(0x33, 0xFF, 0xFF, 0xFF)), StrokeKind::Inside);
+    if selected {
+        p.rect_stroke(r, 8, Stroke::new(2.0, Color32::WHITE), StrokeKind::Inside);
+    } else if resp.hovered() {
+        p.rect_stroke(r, 8, Stroke::new(1.0, argb(0x80, 0xFF, 0xFF, 0xFF)), StrokeKind::Inside);
+    }
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// Ton çemberi şeridi (ton kaydırıcısının üstünde, hangi derecenin hangi renk olduğunu gösterir).
+pub fn hue_strip(ui: &mut Ui, width: f32) {
+    let (r, _) = ui.allocate_exact_size(vec2(width, 6.0), Sense::hover());
+    let steps = 36;
+    let mut mesh = Mesh::default();
+    for i in 0..=steps {
+        let t = i as f32 / steps as f32;
+        let [cr, cg, cb] = crate::imaging::hsl_to_rgb(t as f64, 0.75, 0.55);
+        let c = Color32::from_rgb(cr, cg, cb);
+        let x = egui::lerp(r.left()..=r.right(), t);
+        let base = mesh.vertices.len() as u32;
+        mesh.colored_vertex(pos2(x, r.top()), c);
+        mesh.colored_vertex(pos2(x, r.bottom()), c);
+        if i > 0 {
+            mesh.add_triangle(base - 2, base - 1, base);
+            mesh.add_triangle(base - 1, base, base + 1);
+        }
+    }
+    ui.painter().add(Shape::mesh(mesh));
 }
 
 /// Onay kutusu (18 px, radius 5) + etiket.
@@ -399,11 +505,12 @@ fn row_impl(ui: &mut Ui, title: &str, desc: &str, control: impl FnOnce(&mut Ui),
         ui.set_width(w);
         control(ui);
         ui.add_space(16.0);
-        ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
-            ui.spacing_mut().item_spacing.y = 4.0;
-            ui.label(theme::text(title, 14.0, W::Semi, theme::TEXT));
+        // Açıklama satırı yok: sade görünüm için açıklama başlığın ipucudur. Başlık denetimle
+        // aynı hizada (dikey ortalı) durur.
+        ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+            let r = ui.label(theme::text(title, 14.0, W::Semi, theme::TEXT));
             if !desc.is_empty() {
-                ui.add(egui::Label::new(theme::muted(desc, 12.0)).wrap());
+                r.on_hover_text(desc);
             }
         });
     });
@@ -411,10 +518,7 @@ fn row_impl(ui: &mut Ui, title: &str, desc: &str, control: impl FnOnce(&mut Ui),
         ui.add_space(12.0);
         body(ui);
     }
-    ui.add_space(14.0 - ui.spacing().item_spacing.y.min(14.0));
-    let y = ui.cursor().top() - ui.spacing().item_spacing.y / 2.0;
-    let r = ui.max_rect();
-    ui.painter().hline(r.left()..=r.right(), y, Stroke::new(1.0, theme::LINE));
+    ui.add_space(10.0 - ui.spacing().item_spacing.y.min(10.0));
 }
 
 /// Tek satır, taşan metni "…" ile kısaltan etiket.

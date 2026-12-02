@@ -1,10 +1,16 @@
 //! C# `Services/Updates.cs` karşılığı: güncelleme kontrolü (GitHub Releases API) ve doğrulanmış
 //! indirme. İndirilen dosya yalnızca resmi GitHub Release asset adresinden gelir; boyutu ve
-//! SHA-256 özeti (GitHub'ın `digest` alanı ya da CI'ın sürüm notlarına yazdığı satır)
-//! doğrulanmadan asla çalıştırılmaz.
+//! SHA-256 özeti doğrulanmadan asla çalıştırılmaz.
+//!
+//! Özet GitHub'ın `digest` alanından ya da CI'ın sürüm notlarına yazdığı tablodan alınır.
+//!
+//! Doğrulanan dosya, çalıştırılana kadar yazmaya/silmeye kapalı bir tanıtıcıyla açık tutulur ve
+//! bu tanıtıcı üzerinden yeniden özetlenir; böylece doğrulama ile çalıştırma arasında
+//! `%TEMP%`'teki dosya değiştirilemez.
 
-use std::fs::File;
-use std::io::Write;
+use std::fs::{File, OpenOptions};
+use std::io::{Read, Write};
+use std::os::windows::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -24,6 +30,8 @@ const API_URL: &str = "https://api.github.com/repos/Carl00-mpeek/Roblox-Cursor-S
 pub const CHECK_INTERVAL: Duration = Duration::from_secs(6 * 3600);
 const ALLOWED_HOSTS: [&str; 3] = ["github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"];
 const USER_AGENT: &str = "RBX-Cursor-Studio-Updater";
+
+const FILE_SHARE_READ: u32 = 0x1;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ReleaseAsset {
@@ -203,17 +211,15 @@ pub fn download_and_install(mut progress: impl FnMut(i32)) -> Result<PathBuf> {
             ,
         ));
     };
-    let Some(expected_sha) = asset.sha256.clone() else {
-        return Err(Error::new(
-            "GitHub Release dosyası için SHA-256 özeti bulunamadı. Güvenlik nedeniyle dosya çalıştırılmadı.",
-        ));
-    };
     if !is_expected_asset_url(&asset.url) {
         return Err(Error::new("GitHub Release asset adresi doğrulanamadı."));
     }
     if !asset.name.to_lowercase().ends_with(".exe") {
         return Err(Error::new("Güncelleme asset'i EXE değil."));
     }
+    let expected_sha = asset.sha256.clone().ok_or_else(|| {
+        Error::new("GitHub Release dosyası için SHA-256 özeti bulunamadı. Güvenlik nedeniyle dosya çalıştırılmadı.")
+    })?;
 
     let version = sanitize_version(latest.version.as_deref().unwrap_or("update"));
     let file_name = if portable {
@@ -227,38 +233,42 @@ pub fn download_and_install(mut progress: impl FnMut(i32)) -> Result<PathBuf> {
     let _ = std::fs::remove_file(&dest);
 
     progress(0);
-    let tmp = PathBuf::from(format!("{}.download", dest.display()));
-    let result = download_verified(&asset, &expected_sha, &tmp, &mut progress).and_then(|_| {
-        std::fs::rename(&tmp, &dest).map_err(|e| Error::new(format!("{}: {e}", dest.display())))
-    });
-    if let Err(e) = result {
-        let _ = std::fs::remove_file(&tmp);
+    // Doğrudan son adla yazılır; `create_new` önceden yerleştirilmiş bir dosyayı/bağlantıyı
+    // yeniden kullanmayı engeller (silinemediyse indirme hata verir).
+    if let Err(e) = download_verified(&asset, &expected_sha, &dest, &mut progress) {
+        let _ = std::fs::remove_file(&dest);
         return Err(e);
     }
+    // Yazmaya ve silmeye/yeniden adlandırmaya kapalı aç, bu tanıtıcıdan tekrar özetle ve kurucu
+    // başlayana kadar açık tut: doğrulama ile çalıştırma arasında içerik değiştirilemez.
+    let locked = match lock_and_reverify(&dest, &expected_sha) {
+        Ok(f) => f,
+        Err(e) => {
+            let _ = std::fs::remove_file(&dest);
+            return Err(e);
+        }
+    };
     progress(100);
     let (verb, file) = (wide("open"), wide_path(&dest));
     let rc = unsafe {
         ShellExecuteW(std::ptr::null_mut(), verb.as_ptr(), file.as_ptr(), std::ptr::null(), std::ptr::null(), SW_SHOWNORMAL)
     };
+    drop(locked);
     if (rc as isize) <= 32 {
         return Err(Error::new(format!("Kurucu başlatılamadı ({}).", rc as isize)));
     }
     Ok(dest)
 }
 
-fn download_verified(asset: &ReleaseAsset, expected_sha: &str, tmp: &Path, progress: &mut impl FnMut(i32)) -> Result<()> {
-    let mut url = asset.url.clone();
+/// İzin verilen hostlar dışına çıkmadan yönlendirmeleri izleyerek bir Release asset'ini açar.
+fn open_asset(start_url: &str, timeout_ms: i32) -> Result<http::Response> {
+    let mut url = start_url.to_string();
     let mut redirects = 0;
-    let mut res = loop {
+    loop {
         if !is_allowed_url(&url) {
             return Err(Error::new("Güvenilmeyen güncelleme yönlendirmesi engellendi."));
         }
-        let res = http::get(&http::Request {
-            url: &url,
-            headers: &[("User-Agent", USER_AGENT)],
-            follow_redirects: false,
-            timeout_ms: 60_000,
-        })?;
+        let res = http::get(&http::Request { url: &url, headers: &[("User-Agent", USER_AGENT)], follow_redirects: false, timeout_ms })?;
         if (300..400).contains(&res.status) {
             if let Some(loc) = res.location.clone() {
                 if redirects >= 5 {
@@ -270,13 +280,45 @@ fn download_verified(asset: &ReleaseAsset, expected_sha: &str, tmp: &Path, progr
                 continue;
             }
         }
-        break res;
-    };
-    if res.status != 200 {
-        return Err(Error::new(format!("İndirme hatası: HTTP {}", res.status)));
+        if res.status != 200 {
+            return Err(Error::new(format!("İndirme hatası: HTTP {}", res.status)));
+        }
+        return Ok(res);
     }
+}
+
+fn lock_and_reverify(path: &Path, expected_sha: &str) -> Result<File> {
+    let mut f = OpenOptions::new()
+        .read(true)
+        .share_mode(FILE_SHARE_READ)
+        .open(path)
+        .map_err(|e| Error::new(format!("{}: {e}", path.display())))?;
+    let mut sha = Sha256::new();
+    let mut buf = vec![0u8; 81920];
+    loop {
+        let n = f.read(&mut buf).map_err(|e| Error::new(e.to_string()))?;
+        if n == 0 {
+            break;
+        }
+        sha.update(&buf[..n]);
+    }
+    let actual: String = sha.finalize().iter().map(|b| format!("{b:02x}")).collect();
+    if actual != expected_sha {
+        return Err(Error::new("Güncelleme SHA-256 doğrulaması başarısız. Dosya çalıştırılmadı."));
+    }
+    Ok(f)
+}
+
+fn download_verified(asset: &ReleaseAsset, expected_sha: &str, tmp: &Path, progress: &mut impl FnMut(i32)) -> Result<()> {
+    let mut res = open_asset(&asset.url, 60_000)?;
     let total = if asset.size > 0 { asset.size as u64 } else { res.content_length.unwrap_or(0) };
-    let mut out = File::create(tmp).map_err(|e| Error::new(format!("{}: {e}", tmp.display())))?;
+    // Yazarken başkası okuyamaz/yazamaz; `create_new` var olan dosyayı yeniden kullanmaz.
+    let mut out = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .share_mode(0)
+        .open(tmp)
+        .map_err(|e| Error::new(format!("{}: {e}", tmp.display())))?;
     let mut sha = Sha256::new();
     let mut buf = vec![0u8; 81920];
     let mut received: u64 = 0;
@@ -289,6 +331,9 @@ fn download_verified(asset: &ReleaseAsset, expected_sha: &str, tmp: &Path, progr
         out.write_all(&buf[..n]).map_err(|e| Error::new(format!("{}: {e}", tmp.display())))?;
         sha.update(&buf[..n]);
         received += n as u64;
+        if asset.size > 0 && received > asset.size as u64 {
+            return Err(Error::new("Güncelleme dosyası beklenenden büyük."));
+        }
         if let Some(pct) = (received * 100).checked_div(total) {
             let pct = pct.min(100) as i32;
             if pct != last_pct {

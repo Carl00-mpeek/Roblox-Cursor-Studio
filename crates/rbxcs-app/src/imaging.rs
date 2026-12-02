@@ -12,6 +12,7 @@ use std::sync::{OnceLock, RwLock};
 use rbxcs_core::{config, detector, Error, Result};
 
 const MAX_PIXELS: u64 = 64 * 1024 * 1024;
+const MAX_SIDE: u32 = 16384;
 
 /// Düz alfalı RGBA görüntü (satır başına w*4 bayt).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -63,7 +64,16 @@ pub fn load_file(path: &Path) -> Result<RgbaImage> {
 
 /// png, jpg, bmp, gif, webp... çözer; düz RGBA döndürür.
 pub fn decode(data: &[u8]) -> Result<RgbaImage> {
-    let img = image::load_from_memory(data).map_err(|e| Error::new(format!("Görsel çözülemedi: {e}")))?;
+    let err = |e: &dyn std::fmt::Display| Error::new(format!("Görsel çözülemedi: {e}"));
+    // Sınırlar çözmeden ÖNCE uygulanır: başlığında devasa boyut yazan küçük bir dosya
+    // (sıkıştırma bombası) yüzlerce MB bellek ayıramaz.
+    let mut reader = image::ImageReader::new(std::io::Cursor::new(data)).with_guessed_format().map_err(|e| err(&e))?;
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(MAX_SIDE);
+    limits.max_image_height = Some(MAX_SIDE);
+    limits.max_alloc = Some(MAX_PIXELS * 4);
+    reader.limits(limits);
+    let img = reader.decode().map_err(|e| err(&e))?;
     let (w, h) = (img.width() as u64, img.height() as u64);
     if w == 0 || h == 0 || w * h > MAX_PIXELS {
         return Err(Error::new("Geçersiz görsel boyutu"));
@@ -83,6 +93,13 @@ pub fn load_for_display(path: &Path, max_side: u32) -> Option<RgbaImage> {
     let buf = image::RgbaImage::from_raw(img.w as u32, img.h as u32, img.px)?;
     let small = image::DynamicImage::ImageRgba8(buf).thumbnail(max_side, max_side).into_rgba8();
     Some(RgbaImage::from_raw(small.width() as usize, small.height() as usize, small.into_raw()))
+}
+
+/// Arkaplan için yumuşak bulanıklık.
+pub fn blurred(img: &RgbaImage, sigma: f32) -> RgbaImage {
+    let Some(buf) = image::RgbaImage::from_raw(img.w as u32, img.h as u32, img.px.clone()) else { return img.clone() };
+    let out = image::imageops::fast_blur(&buf, sigma);
+    RgbaImage::from_raw(out.width() as usize, out.height() as usize, out.into_raw())
 }
 
 // ---------- .cur / .ico ----------
@@ -207,8 +224,8 @@ pub struct EditorState {
     pub scale: f64,
     pub offset_x: f64,
     pub offset_y: f64,
-    pub colorize: bool,
-    pub hue: i32,
+    /// Renk değişikliği; `None` = orijinal renkler.
+    pub recolor: Option<Recolor>,
     pub outline: Option<(Rgb, i32)>,
     pub shadow: Option<(Rgb, i32)>,
 }
@@ -221,8 +238,7 @@ impl EditorState {
             scale: 1.0,
             offset_x: 0.0,
             offset_y: 0.0,
-            colorize: false,
-            hue: 0,
+            recolor: None,
             outline: None,
             shadow: None,
         }
@@ -332,22 +348,97 @@ fn hue2rgb(p: f64, q: f64, mut t: f64) -> f64 {
     p
 }
 
-/// Her pikselin parlaklığını koruyup seçilen renk tonuyla yeniden boyar.
-pub fn colorize(img: &mut RgbaImage, hue_deg: i32) {
-    let h = (hue_deg.rem_euclid(360)) as f64 / 360.0;
-    for p in img.px.as_chunks_mut::<4>().0 {
-        if p[3] == 0 {
-            continue;
-        }
-        let lum = (0.299 * p[0] as f64 + 0.587 * p[1] as f64 + 0.114 * p[2] as f64) / 255.0;
-        let [r, g, b] = hsl_to_rgb(h, 0.6, lum);
-        p[..3].copy_from_slice(&[r, g, b]);
+/// Renk değiştirme yöntemi.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ColorMode {
+    /// İmleci seçilen renge boyar; gölgelendirme ve siyah kontur korunur, beyaz imleçler de
+    /// boyanır (en açık ton seçilen renk olur).
+    Paint,
+    /// Renkleri ton çemberinde kaydırır; doygunluk ve parlaklık korunur (renkli imleçler için,
+    /// beyaz/gri değişmez).
+    Hue,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Recolor {
+    pub mode: ColorMode,
+    /// `Paint` için hedef renk.
+    pub color: Rgb,
+    /// `Hue` için kaydırma (derece).
+    pub hue: i32,
+    /// 0..=1: orijinalle karışım oranı.
+    pub strength: f64,
+}
+
+impl Default for Recolor {
+    fn default() -> Self {
+        Recolor { mode: ColorMode::Paint, color: [0xE1, 0x1D, 0x48], hue: 0, strength: 1.0 }
     }
 }
 
-pub fn colorized(src: &RgbaImage, hue: i32) -> RgbaImage {
+fn luma(p: &[u8; 4]) -> f64 {
+    (0.2126 * p[0] as f64 + 0.7152 * p[1] as f64 + 0.0722 * p[2] as f64) / 255.0
+}
+
+pub fn rgb_to_hsl(c: [u8; 3]) -> (f64, f64, f64) {
+    let [r, g, b] = c.map(|v| v as f64 / 255.0);
+    let (max, min) = (r.max(g).max(b), r.min(g).min(b));
+    let l = (max + min) / 2.0;
+    if max == min {
+        return (0.0, 0.0, l);
+    }
+    let d = max - min;
+    let s = if l > 0.5 { d / (2.0 - max - min) } else { d / (max + min) };
+    let h = if max == r {
+        (g - b) / d + if g < b { 6.0 } else { 0.0 }
+    } else if max == g {
+        (b - r) / d + 2.0
+    } else {
+        (r - g) / d + 4.0
+    };
+    (h / 6.0, s, l)
+}
+
+/// Görseli `rc`'ye göre yeniden renklendirir.
+pub fn recolor(img: &mut RgbaImage, rc: &Recolor) {
+    let strength = rc.strength.clamp(0.0, 1.0);
+    if strength <= 0.0 {
+        return;
+    }
+    let px = img.px.as_chunks_mut::<4>().0;
+    // Boya: parlaklık en açık piksele göre normalize edilir (beyaz → tam hedef renk). Neredeyse
+    // tamamen koyu bir imleçte koyuluk dolgu sayılır, yoksa hiçbir şey boyanmazdı.
+    let ymax = px.iter().filter(|p| p[3] > 32).map(luma).fold(0.0f64, f64::max);
+    let dark = ymax < 0.1;
+    let shift = rc.hue.rem_euclid(360) as f64 / 360.0;
+    for p in px.iter_mut() {
+        if p[3] == 0 {
+            continue;
+        }
+        let target = match rc.mode {
+            ColorMode::Paint => {
+                let y = luma(p);
+                let l = if dark { 1.0 - y } else { (y / ymax).min(1.0) };
+                rc.color.map(|c| (c as f64 * l).round().clamp(0.0, 255.0) as u8)
+            }
+            ColorMode::Hue => {
+                let (h, sat, l) = rgb_to_hsl([p[0], p[1], p[2]]);
+                if sat < 0.02 {
+                    [p[0], p[1], p[2]]
+                } else {
+                    hsl_to_rgb((h + shift).fract(), sat, l)
+                }
+            }
+        };
+        for i in 0..3 {
+            p[i] = (p[i] as f64 + (target[i] as f64 - p[i] as f64) * strength).round() as u8;
+        }
+    }
+}
+
+pub fn recolored(src: &RgbaImage, rc: &Recolor) -> RgbaImage {
     let mut c = src.clone();
-    colorize(&mut c, hue);
+    recolor(&mut c, rc);
     c
 }
 
@@ -408,8 +499,8 @@ pub fn render_layer(st: &EditorState, out_size: usize) -> RgbaImage {
     let x = (out_size as f64 - w) / 2.0 + st.offset_x * out_scale;
     let y = (out_size as f64 - h) / 2.0 + st.offset_y * out_scale;
     draw_image_nearest(&mut layer, img, x, y, w, h);
-    if st.colorize {
-        colorize(&mut layer, st.hue);
+    if let Some(rc) = &st.recolor {
+        recolor(&mut layer, rc);
     }
     apply_effects(layer, st, out_scale)
 }
@@ -568,8 +659,25 @@ mod tests {
     fn colorize_and_contrast() {
         assert_eq!(hsl_to_rgb(0.0, 0.6, 0.5), [204, 51, 51]);
         assert_eq!(hsl_to_rgb(0.5, 0.0, 0.5), [128, 128, 128]);
-        let c = colorized(&solid(1, 1, [255, 255, 255, 255]), 120);
-        assert_eq!(&c.px, &[255, 255, 255, 255]);
+        // Boya: beyaz tam hedef renge döner, siyah kontur siyah kalır, gri gölge koyu ton olur.
+        let mut img = RgbaImage::new(3, 1);
+        img.px.copy_from_slice(&[255, 255, 255, 255, 0, 0, 0, 255, 128, 128, 128, 255]);
+        let red = Recolor { color: [200, 20, 40], ..Recolor::default() };
+        let c = recolored(&img, &red);
+        assert_eq!(&c.px[0..4], &[200, 20, 40, 255]);
+        assert_eq!(&c.px[4..8], &[0, 0, 0, 255]);
+        assert_eq!(&c.px[8..12], &[100, 10, 20, 255]);
+        // Yarım güç orijinalle karışır.
+        let half = recolored(&img, &Recolor { strength: 0.5, ..red });
+        assert_eq!(&half.px[0..4], &[228, 138, 148, 255]);
+        // Tamamen siyah imleç de boyanır.
+        assert_eq!(&recolored(&solid(1, 1, [0, 0, 0, 255]), &red).px, &[200, 20, 40, 255]);
+        // Ton kaydır: renk döner, beyaz değişmez.
+        let hue = Recolor { mode: ColorMode::Hue, hue: 120, ..Recolor::default() };
+        assert_eq!(&recolored(&solid(1, 1, [255, 0, 0, 255]), &hue).px, &[0, 255, 0, 255]);
+        assert_eq!(&recolored(&solid(1, 1, [255, 255, 255, 255]), &hue).px, &[255, 255, 255, 255]);
+        let (h, s2, l) = rgb_to_hsl([0, 0, 255]);
+        assert!((h - 2.0 / 3.0).abs() < 1e-9 && (s2 - 1.0).abs() < 1e-9 && (l - 0.5).abs() < 1e-9);
         assert_eq!(contrast_color_for(&solid(2, 2, [250, 250, 250, 255])), [0, 0, 0]);
         assert_eq!(contrast_color_for(&solid(2, 2, [5, 5, 5, 255])), [255, 255, 255]);
     }

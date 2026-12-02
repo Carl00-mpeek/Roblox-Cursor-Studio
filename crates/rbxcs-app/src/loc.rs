@@ -117,6 +117,72 @@ mod tests {
         assert_eq!(clean("a<br>b<br/>c <b>d</b> &amp; &lt;x&gt;"), "a\nb\nc d & <x>");
     }
 
+    /// Kaynaktaki `t("…")` / `tf("…")` anahtarları (dize sabiti olanlar).
+    fn used_keys() -> Vec<(String, String)> {
+        fn walk(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+            for e in std::fs::read_dir(dir).unwrap().flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    walk(&p, out);
+                } else if p.extension().is_some_and(|x| x == "rs") {
+                    out.push(p);
+                }
+            }
+        }
+        let mut files = Vec::new();
+        walk(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut files);
+        let mut keys = Vec::new();
+        for f in files {
+            let text = std::fs::read_to_string(&f).unwrap();
+            for pat in ["t(\"", "tf(\""] {
+                let mut rest = text.as_str();
+                while let Some(i) = rest.find(pat) {
+                    // Önceki karakter tanımlayıcı parçası olmamalı (set_key(", get_str(" ...).
+                    let prev = rest[..i].chars().last();
+                    let after = &rest[i + pat.len()..];
+                    rest = after;
+                    if prev.is_some_and(|c| c.is_alphanumeric() || c == '_') {
+                        continue;
+                    }
+                    let Some(end) = after.find('"') else { continue };
+                    let key = &after[..end];
+                    if !key.is_empty() && key.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_') && key != "__missing__" {
+                        keys.push((key.to_string(), f.file_name().unwrap().to_string_lossy().into_owned()));
+                    }
+                }
+            }
+        }
+        keys
+    }
+
+    /// Kodda kullanılan her metnin hem Türkçe hem İngilizce karşılığı olmalı; yoksa arayüzde
+    /// anahtarın kendisi ("font_add" gibi) görünür.
+    #[test]
+    fn every_used_key_exists_in_both_languages() {
+        let keys = used_keys();
+        assert!(keys.len() > 100, "anahtar taraması çalışmıyor gibi: {}", keys.len());
+        let mut missing = Vec::new();
+        for (k, file) in &keys {
+            for lang in ["tr", "en"] {
+                if !all().get(lang).is_some_and(|d| d.contains_key(k)) {
+                    missing.push(format!("{lang}: {k} ({file})"));
+                }
+            }
+        }
+        missing.sort();
+        missing.dedup();
+        assert!(missing.is_empty(), "lang.json'da eksik metinler:\n{}", missing.join("\n"));
+    }
+
+    /// İki dilde aynı anahtarlar olmalı.
+    #[test]
+    fn languages_have_same_keys() {
+        let (tr, en) = (&all()["tr"], &all()["en"]);
+        let only_tr: Vec<_> = tr.keys().filter(|k| !en.contains_key(*k)).collect();
+        let only_en: Vec<_> = en.keys().filter(|k| !tr.contains_key(*k)).collect();
+        assert!(only_tr.is_empty() && only_en.is_empty(), "yalnız tr: {only_tr:?}, yalnız en: {only_en:?}");
+    }
+
     #[test]
     fn lookup_and_fallback() {
         set_language("tr");

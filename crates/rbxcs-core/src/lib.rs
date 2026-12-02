@@ -7,6 +7,7 @@
 pub mod config;
 pub mod cursor_manager;
 pub mod detector;
+pub mod font_manager;
 pub mod error;
 pub mod json;
 pub mod pack_format;

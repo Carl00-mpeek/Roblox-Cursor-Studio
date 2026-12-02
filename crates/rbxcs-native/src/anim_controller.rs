@@ -470,6 +470,18 @@ impl AnimController {
 
     /// Açılışta: motoru kayıtlı animasyonlarla başlat ve PNG'leri overlay durumuna göre eşitle.
     pub fn init_from_config(&self) {
+        // Güvenlik ağı: .ani dosyası artık yoksa (silinmiş, taşınmış, eski sürümün geçici paket
+        // klasörü...) atamayı kaldır ve statik PNG'yi geri yükle; yoksa Roblox'ta boş imleç kalır.
+        for kind in STATES {
+            let ani = self.state_ani(kind);
+            if ani.is_empty() || Path::new(&ani).is_file() {
+                continue;
+            }
+            config::log_error(&format!("Animasyon dosyası bulunamadı, atama kaldırıldı ({kind}): {ani}"));
+            if let Err(e) = self.set_state_ani(kind, "", &JObj::new()) {
+                config::log_error(&format!("Eksik animasyon temizlenemedi ({kind}): {e}"));
+            }
+        }
         for kind in STATES {
             let s = self.state_cfg(kind);
             if s.str_or("ani", "").is_empty() {
