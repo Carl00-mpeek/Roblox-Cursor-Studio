@@ -31,41 +31,6 @@ RBX Cursor Studio is an independent, community-made tool — **not affiliated wi
 - **Safer** — stricter pack names (no more accidental data loss), hardened .ani and image loading
 - Crash log: if the app closes unexpectedly, details are written to `error.log` and you're told on the next start
 
-## 🆕 What's New in 6.1.0
-
-- **Rewritten in Rust** — a single self-contained ~8 MB exe; **.NET Framework is no longer needed**, nothing else to install on Windows 10/11
-- Same features, same look: packs, animated cursors, editor, trail, click sound, Discord presence, hotkeys and tray all work as before
-- Your packs, history and settings carry over automatically; updating via Setup keeps your shortcuts, file association and startup setting
-- Sharper on high-DPI screens (per-monitor DPI awareness)
-
-## 🆕 What's New in 6.0.0
-
-- **Rewritten from scratch as a native Windows app** (.NET Framework 4.8 / WPF) instead of Electron — one process, a single ~3 MB exe, far lower RAM and CPU use
-- **No more Node.js, npm or C++ compiler** — animated cursors, click sound and Discord presence are built in
-- Roblox detection no longer launches PowerShell every 5 seconds; the cursor trail only redraws the small area it covers
-- Classic (non-alpha) `.ani` cursors now render correctly; fixed a freeze when applying an animated pack with the animation turned on
-- All your packs, history and settings carry over automatically — same data folder and `.rbxcursor` format
-
-## 🆕 What's New in 5.0.0
-
-### 🖥️ Window
-- **Close to tray** — new toggle in **Settings › General**: the ✕ button minimizes the app to the system tray instead of quitting. Shortcuts, the pack switcher and other automation keep running; click the tray icon to reopen, or use *Quit* in its menu.
-
-### 🎨 Themes
-- **Color themes** — pick the app's accent color from **Settings › General**: blue, purple, red, pink or yellow. The choice is remembered.
-
-### 📦 Packs
-- **Favorites, tags and search** — star your best packs (they float to the top), add tags, filter by name or tag
-- **Share** button — exports the pack and opens a pre-filled GitHub Discussions post
-
-### 🤖 Automation & Effects (new Settings tab)
-- **Apply last pack when Roblox starts**
-- **Timed / random pack switcher** — every N minutes, random or in order, optionally limited to chosen packs
-- **Cursor trail** *(beta)* — effects behind your cursor: classic, stars, sparkles, smoke, fire, hearts, rainbow (color + length)
-- **Click sound** *(beta)* — short sound on every left click while Roblox is focused
-- **Discord Rich Presence** — shows “RBX Cursor Studio” on your Discord profile automatically while Discord is open (turn it off in Discord › Settings › Activity Privacy)
-- **Release notes viewer** and **settings backup / restore** (one JSON file)
-- 
 ## ✨ Features
 
 ### 🖱️ Cursor customization
