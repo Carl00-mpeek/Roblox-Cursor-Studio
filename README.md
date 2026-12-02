@@ -90,10 +90,10 @@ Try cursors at true size on a mock Roblox-style scene: HUD, Play button, chat bo
 Detects the newest Roblox client folder. With Auto-Reinstall on, your saved cursors come back after Roblox updates. Back up and restore originals in one click.
 
 ### 🔤 Roblox font changer
-Replace the in-game font with any .ttf or .otf from the new **Font** page: keep a small font library, preview it live (including Turkish letters), and apply it with one click. Originals are backed up, emoji fonts are left alone, "Restore Default" brings Roblox's fonts back, and with Auto-Reinstall on the font is re-applied after Roblox updates.
+Replace the in-game font with any .ttf or .otf from the new **Font** page ("Find fonts" opens Google Fonts): keep a small font library, preview it live (including Turkish letters), pick a separate font for bold text, and use it everywhere or only in the font families you choose. Originals are backed up, emoji fonts are left alone, "Restore Default" brings Roblox's fonts back, and with Auto-Reinstall on the font is re-applied after Roblox updates.
 
-### 🌈 Bulk color changer
-Recolor every active cursor with a single hue — size and position stay put.
+### 🌈 Color changer
+Recolor every active cursor at once, or one cursor in the editor. **Paint** turns the cursor into the color you pick (white cursors too) while keeping its shading and dark outline; **Shift hue** rotates the colors of colorful cursors. A strength slider blends with the original.
 
 ### 🎬 Personalization & ⚙️ Settings
 Swap the app background, pick a color theme (blue, purple, red, pink, yellow), switch English / Turkish instantly, launch on Windows startup, minimize to the tray on close, all from Settings, now grouped into General, Appearance, Effects and Automation tabs.

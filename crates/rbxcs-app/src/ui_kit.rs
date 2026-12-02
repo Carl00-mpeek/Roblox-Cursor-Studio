@@ -285,6 +285,87 @@ pub fn switch(ui: &mut Ui, on: &mut bool) -> bool {
     changed
 }
 
+/// Hedefe üstel yaklaşan değer (CarlUI `tween::to`): her karede kalan farkın bir kısmı
+/// kapanır; ilk görülen değer doğrudan hedefte başlar. Hareket sürerken yeniden çizim ister.
+pub fn tween(ui: &Ui, id: egui::Id, target: f32, speed: f32) -> f32 {
+    let dt = ui.input(|i| i.stable_dt).clamp(0.0, 0.1);
+    let cur = ui.ctx().data_mut(|d| *d.get_temp_mut_or(id, target));
+    let next = if (target - cur).abs() < 0.5 { target } else { cur + (target - cur) * (1.0 - (-speed * dt).exp()) };
+    ui.ctx().data_mut(|d| d.insert_temp(id, next));
+    if next != target {
+        ui.ctx().request_repaint();
+    }
+    next
+}
+
+/// Bölümlü seçim (CarlUI Segments): eşit hücreler, seçili hücrenin altında kayan vurgu hapı.
+/// Seçim değiştiyse `true`.
+pub fn segments(ui: &mut Ui, id_salt: &str, items: &[&str], selected: &mut usize, width: f32) -> bool {
+    let n = items.len().max(1);
+    let (rect, _) = ui.allocate_exact_size(vec2(width, 32.0), Sense::hover());
+    let id = egui::Id::unique(("segments", id_salt));
+    let p = ui.painter().clone();
+    p.rect_filled(rect, 9, argb(0x0F, 0xFF, 0xFF, 0xFF));
+    p.rect_stroke(rect, 9, Stroke::new(1.0, argb(0x14, 0xFF, 0xFF, 0xFF)), StrokeKind::Inside);
+    let cell_w = (rect.width() - 6.0) / n as f32;
+    let cell = |i: usize| Rect::from_min_size(pos2(rect.left() + 3.0 + cell_w * i as f32, rect.top() + 3.0), vec2(cell_w, rect.height() - 6.0));
+    let x = tween(ui, id, cell((*selected).min(n - 1)).left(), 15.0);
+    let pill = Rect::from_min_size(pos2(x, rect.top() + 3.0), vec2(cell_w, rect.height() - 6.0));
+    p.rect_filled(pill, 7, theme::accent());
+    let mut changed = false;
+    for (i, label) in items.iter().enumerate() {
+        let r = cell(i);
+        let resp = ui.interact(r, id.with(i), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+        let on = i == *selected;
+        if resp.hovered() && !on {
+            p.rect_filled(r, 7, argb(0x14, 0xFF, 0xFF, 0xFF));
+        }
+        if resp.clicked() && !on {
+            *selected = i;
+            changed = true;
+        }
+        let color = if on { Color32::WHITE } else { argb(0xC0, 0xFF, 0xFF, 0xFF) };
+        p.text(r.center(), Align2::CENTER_CENTER, *label, theme::font(13.0, if on { W::Semi } else { W::Regular }), color);
+    }
+    changed
+}
+
+/// Renk örneği (yuvarlak kare); seçiliyse vurgu halkası.
+pub fn swatch(ui: &mut Ui, color: Color32, selected: bool, size: f32) -> Response {
+    let (r, resp) = ui.allocate_exact_size(Vec2::splat(size), Sense::click());
+    let p = ui.painter();
+    let inner = if selected { r.shrink(3.0) } else { r.shrink(1.0) };
+    p.rect_filled(inner, 6, color);
+    p.rect_stroke(inner, 6, Stroke::new(1.0, argb(0x33, 0xFF, 0xFF, 0xFF)), StrokeKind::Inside);
+    if selected {
+        p.rect_stroke(r, 8, Stroke::new(2.0, Color32::WHITE), StrokeKind::Inside);
+    } else if resp.hovered() {
+        p.rect_stroke(r, 8, Stroke::new(1.0, argb(0x80, 0xFF, 0xFF, 0xFF)), StrokeKind::Inside);
+    }
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// Ton çemberi şeridi (ton kaydırıcısının üstünde, hangi derecenin hangi renk olduğunu gösterir).
+pub fn hue_strip(ui: &mut Ui, width: f32) {
+    let (r, _) = ui.allocate_exact_size(vec2(width, 6.0), Sense::hover());
+    let steps = 36;
+    let mut mesh = Mesh::default();
+    for i in 0..=steps {
+        let t = i as f32 / steps as f32;
+        let [cr, cg, cb] = crate::imaging::hsl_to_rgb(t as f64, 0.75, 0.55);
+        let c = Color32::from_rgb(cr, cg, cb);
+        let x = egui::lerp(r.left()..=r.right(), t);
+        let base = mesh.vertices.len() as u32;
+        mesh.colored_vertex(pos2(x, r.top()), c);
+        mesh.colored_vertex(pos2(x, r.bottom()), c);
+        if i > 0 {
+            mesh.add_triangle(base - 2, base - 1, base);
+            mesh.add_triangle(base - 1, base, base + 1);
+        }
+    }
+    ui.painter().add(Shape::mesh(mesh));
+}
+
 /// Onay kutusu (18 px, radius 5) + etiket.
 pub fn checkbox(ui: &mut Ui, on: &mut bool, label: impl Into<egui::WidgetText>) -> bool {
     let galley = label.into().into_galley(ui, Some(egui::TextWrapMode::Extend), f32::INFINITY, egui::TextStyle::Body);
