@@ -95,7 +95,7 @@ jobs:
           if (@($lines).Count -ne 2) { throw 'Setup ve Portable exe bekleniyordu' }
           $lines | Set-Content out/SHA256SUMS.txt -Encoding utf8
       - name: Artifact olarak yükle
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: RBX-Cursor-Studio-${{ steps.ver.outputs.version }}
           path: out/*
@@ -159,7 +159,7 @@ jobs:
       - name: Ekran görüntülerini al
         run: tests/screenshots/run.sh target/x86_64-pc-windows-gnu/release/rbx-cursor-studio.exe screenshots
       - name: Artifact olarak yükle
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ekran-goruntuleri
           path: screenshots/*.png
