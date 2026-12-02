@@ -198,32 +198,17 @@ impl App {
 
         // --- başlık
         ui.add_space(6.0);
-        let (mut add, mut find) = (false, false);
         k::header_row(
             ui,
             |ui| {
-                ui.spacing_mut().item_spacing.y = 6.0;
                 ui.label(theme::title(t("font_title"), 28.0));
-                ui.set_max_width(760.0);
-                ui.add(egui::Label::new(theme::muted(t("font_desc"), 13.0)).wrap());
             },
             |ui| {
-                ui.spacing_mut().item_spacing.x = 10.0;
                 if k::flat_icon(ui, "close", &t("close")).clicked() {
                     self.navigate(app::View::Home);
                 }
-                add = k::button(ui, Btn::Primary, &t("font_add")).clicked();
-                find = k::button(ui, Btn::Ghost, &t("font_find")).on_hover_text(t("font_find_tip")).clicked();
             },
         );
-        if add {
-            if let Some(files) = rfd::FileDialog::new().set_title(t("font_add")).add_filter("Font", &font_manager::EXTENSIONS).pick_files() {
-                self.import_font_paths(files);
-            }
-        }
-        if find {
-            app::open_url(FIND_FONTS_URL);
-        }
         ui.add_space(16.0);
 
         egui::ScrollArea::vertical().id_salt("page-fonts").auto_shrink([false, false]).show(ui, |ui| {
@@ -239,16 +224,16 @@ impl App {
     }
 
     fn font_preview(&mut self, ui: &mut Ui) {
-        ui.label(theme::title(t("font_preview_title"), 18.0));
         ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 6.0;
+            ui.spacing_mut().item_spacing.x = 10.0;
+            ui.label(theme::title(t("font_preview_title"), 18.0));
             let (dot, text) = match &self.fonts.applied {
-                Some(a) if self.fonts.list.iter().any(|i| i.file == a.regular) => (theme::OK, tf("font_active", &[("name", &self.font_name(&a.regular))])),
+                Some(a) if self.fonts.list.iter().any(|i| i.file == a.regular) => (theme::OK, self.font_name(&a.regular)),
                 Some(_) => (theme::WARN, t("font_active_missing")),
-                None => (theme::MUTED, t("font_default_active")),
+                None => (theme::MUTED, t("font_default_short")),
             };
             k::dot(ui, dot, 7.0);
-            ui.label(theme::muted(text, 12.0));
+            ui.label(theme::muted(text, 13.0));
         });
         ui.add_space(14.0);
 
@@ -262,57 +247,76 @@ impl App {
             None => regular.clone(),
         };
         let w = ui.available_width();
-        let (stage, _) = ui.allocate_exact_size(vec2(w, 170.0), Sense::hover());
+        let (stage, resp) = ui.allocate_exact_size(vec2(w, 170.0), Sense::hover());
+        resp.on_hover_text(t("font_note"));
         let p = ui.painter();
         p.rect_filled(stage, 14, argb(0x40, 0, 0, 0));
-        p.rect_stroke(stage, 14, Stroke::new(1.0, theme::LINE), StrokeKind::Inside);
         let c = stage.center();
         p.text(c - vec2(0.0, 38.0), Align2::CENTER_CENTER, SAMPLE_BIG, FontId::new(44.0, regular.clone()), theme::TEXT);
         p.text(c + vec2(0.0, 16.0), Align2::CENTER_CENTER, SAMPLE_LINE, FontId::new(17.0, regular), argb(0xD0, 0xFF, 0xFF, 0xFF));
         p.text(c + vec2(0.0, 50.0), Align2::CENTER_CENTER, t("font_sample_bold"), FontId::new(18.0, bold), theme::TEXT);
-        ui.add_space(10.0);
-        ui.add(egui::Label::new(theme::muted(t("font_note"), 12.0)).wrap());
+        ui.add_space(14.0);
+        let (mut add, mut find) = (false, false);
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
+            add = k::button(ui, Btn::Primary, &t("font_add")).on_hover_text(t("font_add_tip")).clicked();
+            find = k::button(ui, Btn::Ghost, &t("font_find")).on_hover_text(t("font_find_tip")).clicked();
+        });
+        if add {
+            if let Some(files) = rfd::FileDialog::new().set_title(t("font_add")).add_filter("Font", &font_manager::EXTENSIONS).pick_files() {
+                self.import_font_paths(files);
+            }
+        }
+        if find {
+            app::open_url(FIND_FONTS_URL);
+        }
     }
 
     fn font_options(&mut self, ui: &mut Ui) {
         let Some(draft) = self.fonts.draft.clone() else { return };
         ui.label(theme::title(t("font_options_title"), 18.0));
+        ui.add_space(12.0);
         let fonts: Vec<(String, String)> = self.fonts.list.iter().map(|f| (f.file.clone(), f.name.clone())).collect();
+        let mut bold_items = vec![(String::new(), t("font_bold_same"))];
+        bold_items.extend(fonts.iter().cloned());
+        let (all, mine) = (t("font_scope_all"), t("font_scope_custom"));
+        let mut scope = usize::from(draft.families.is_some());
+        let (mut pick_regular, mut pick_bold, mut scope_changed) = (None, None, false);
 
-        // normal yazı
-        let mut pick_regular = None;
-        k::settings_row(ui, &t("font_regular"), &t("font_regular_desc"), |ui| {
-            pick_regular = combo(ui, "font-regular", 220.0, &fonts, &draft.regular);
+        // Üç seçenek yan yana: başlık üstte, denetim altta.
+        let field = |ui: &mut Ui, title: &str, tip: &str, add: &mut dyn FnMut(&mut Ui)| {
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = 8.0;
+                ui.label(theme::text(title, 13.0, W::Semi, theme::TEXT)).on_hover_text(tip);
+                add(ui);
+            });
+        };
+        ui.columns(3, |cols| {
+            let cw = cols[0].available_width();
+            field(&mut cols[0], &t("font_regular"), &t("font_regular_desc"), &mut |ui| {
+                pick_regular = combo(ui, "font-regular", cw - 8.0, &fonts, &draft.regular);
+            });
+            field(&mut cols[1], &t("font_bold"), &t("font_bold_desc"), &mut |ui| {
+                pick_bold = combo(ui, "font-bold", cw - 8.0, &bold_items, draft.bold.as_deref().unwrap_or(""));
+            });
+            field(&mut cols[2], &t("font_scope"), &t("font_scope_desc"), &mut |ui| {
+                scope_changed = k::segments(ui, "font-scope", &[all.as_str(), mine.as_str()], &mut scope, cw - 8.0);
+            });
         });
         if let Some(v) = pick_regular {
             self.set_draft(|d| d.regular = v);
         }
-
-        // kalın yazı
-        let mut bold_items = vec![(String::new(), t("font_bold_same"))];
-        bold_items.extend(fonts.iter().cloned());
-        let mut pick_bold = None;
-        k::settings_row(ui, &t("font_bold"), &t("font_bold_desc"), |ui| {
-            pick_bold = combo(ui, "font-bold", 220.0, &bold_items, draft.bold.as_deref().unwrap_or(""));
-        });
         if let Some(v) = pick_bold {
             self.set_draft(|d| d.bold = Some(v).filter(|v| !v.is_empty()));
         }
 
-        // nerede
-        let (all, mine) = (t("font_scope_all"), t("font_scope_custom"));
-        let mut scope = usize::from(draft.families.is_some());
-        let mut scope_changed = false;
         let families = self.fonts.families.clone();
         let mut toggled: Option<(String, bool)> = None;
-        let selected: Vec<String> = draft.families.clone().unwrap_or_default();
-        let control = |ui: &mut Ui| scope_changed = k::segments(ui, "font-scope", &[all.as_str(), mine.as_str()], &mut scope, 240.0);
-        if draft.families.is_some() {
-            k::settings_block(ui, &t("font_scope"), &t("font_scope_desc"), control, |ui| {
-                if families.is_empty() {
-                    ui.label(theme::muted(t("font_families_missing"), 12.0));
-                    return;
-                }
+        if let Some(selected) = &draft.families {
+            ui.add_space(14.0);
+            if families.is_empty() {
+                ui.label(theme::muted(t("font_families_missing"), 12.0));
+            } else {
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().item_spacing = vec2(16.0, 8.0);
                     for f in &families {
@@ -322,9 +326,7 @@ impl App {
                         }
                     }
                 });
-            });
-        } else {
-            k::settings_row(ui, &t("font_scope"), &t("font_scope_desc"), control);
+            }
         }
         if scope_changed {
             // Seçtiklerim'e geçince en yaygın Roblox arayüz aileleri hazır işaretli gelsin.
@@ -358,7 +360,7 @@ impl App {
             let text = if invalid {
                 Some((t("font_pick_family"), theme::WARN))
             } else if pending {
-                Some((t("font_pending"), theme::MUTED))
+                Some((t("font_pending"), theme::AMBER))
             } else {
                 None
             };
@@ -383,8 +385,8 @@ impl App {
     }
 
     fn font_library(&mut self, ui: &mut Ui) {
-        ui.label(theme::title(t("font_library_title"), 18.0));
-        ui.label(theme::muted(tf("font_library_sub", &[("n", &self.fonts.list.len())]), 12.0));
+        ui.label(theme::title(tf("font_library_title_n", &[("n", &self.fonts.list.len())]), 18.0))
+            .on_hover_text(t("font_library_tip"));
         ui.add_space(14.0);
         if self.fonts.list.is_empty() {
             let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 110.0), Sense::hover());
@@ -431,7 +433,6 @@ impl App {
             }
             ui.add_space(10.0);
             k::label_trunc(ui, theme::text(&info.name, 14.0, W::Semi, theme::TEXT)).on_hover_text(&info.name);
-            k::label_trunc(ui, theme::muted(&info.file, 11.0));
             ui.add_space(8.0);
             ui.horizontal(|ui| {
                 if k::button_ex(ui, Btn::Flat, None, &t("delete"), Some(theme::BAD), vec2(0.0, 0.0)).clicked() {

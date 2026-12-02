@@ -186,6 +186,9 @@ pub fn install_fonts(ctx: &egui::Context) {
 
 /// Genel egui görünümü (koyu, Segoe UI boyutları, alan renkleri).
 pub fn install_style(ctx: &egui::Context) {
+    // Uygulama hep koyu: Windows açık temadaysa egui açık stile geçip açılır menüleri ve
+    // metin kutularını açık renk çiziyordu (aşağıdaki ayarlar yalnızca etkin stile uygulanır).
+    ctx.set_theme(egui::Theme::Dark);
     ctx.global_style_mut(|style| {
         use egui::TextStyle as T;
         style.text_styles = [

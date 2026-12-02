@@ -32,19 +32,23 @@ impl Btn {
         }
     }
 
-    /// (dolgu üst, dolgu alt, kenar)
-    fn colors(self) -> (Color32, Color32, Color32) {
-        let neutral = (argb(0x24, 0xFF, 0xFF, 0xFF), argb(0x0F, 0xFF, 0xFF, 0xFF), argb(0x38, 0xFF, 0xFF, 0xFF));
-        let (at, ab) = theme::accent_fill();
-        let accent = (at, ab, theme::accent_border());
+    /// (dolgu, kenar). Düz renkler: degrade ve parlama çizgisi yok (CarlUI). Vurgu tek renk
+    /// dolgudur; nötr düğme beyazın düşük saydamlığıyla, yıkıcı düğme kırmızı yazıyla ayrılır.
+    fn colors(self) -> (Color32, Color32) {
+        let neutral = (argb(0x17, 0xFF, 0xFF, 0xFF), argb(0x14, 0xFF, 0xFF, 0xFF));
         match self {
-            Btn::Ghost | Btn::Small => neutral,
-            Btn::Tab(false) => neutral,
-            Btn::Primary | Btn::PrimarySmall | Btn::Tab(true) | Btn::Nav(true) => accent,
-            Btn::Danger => (argb(0x59, 0xF4, 0x3F, 0x5E), argb(0x2E, 0xF4, 0x3F, 0x5E), argb(0x8C, 0xFB, 0x71, 0x85)),
-            Btn::Discord => (argb(0x6B, 0x58, 0x65, 0xF2), argb(0x38, 0x58, 0x65, 0xF2), argb(0x8C, 0x72, 0x89, 0xFF)),
-            Btn::Donate => (argb(0x70, 0xFF, 0xD6, 0x78), argb(0x42, 0xFF, 0xAA, 0x3C), argb(0xB3, 0xFF, 0xDC, 0x8C)),
-            Btn::Flat | Btn::Close | Btn::Nav(false) => (Color32::TRANSPARENT, Color32::TRANSPARENT, Color32::TRANSPARENT),
+            Btn::Ghost | Btn::Small | Btn::Danger | Btn::Tab(false) => neutral,
+            Btn::Primary | Btn::PrimarySmall | Btn::Tab(true) | Btn::Nav(true) => (theme::accent(), Color32::TRANSPARENT),
+            Btn::Discord => (argb(0xD9, 0x58, 0x65, 0xF2), Color32::TRANSPARENT),
+            Btn::Donate => (argb(0x33, 0xFF, 0xD6, 0x78), argb(0x40, 0xFF, 0xD6, 0x78)),
+            Btn::Flat | Btn::Close | Btn::Nav(false) => (Color32::TRANSPARENT, Color32::TRANSPARENT),
+        }
+    }
+
+    fn radius(self) -> u8 {
+        match self {
+            Btn::Nav(_) | Btn::Tab(_) => 12,
+            _ => 10,
         }
     }
 
@@ -69,7 +73,11 @@ pub fn button_ex(ui: &mut Ui, style: Btn, icon: Option<&str>, label: &str, color
     let label = strip_icon_prefix(label);
     let pad = style.padding();
     let fsize = style.font_size();
-    let fg = color.unwrap_or(theme::TEXT);
+    let fg = color.unwrap_or(match style {
+        Btn::Danger => theme::BAD,
+        Btn::Donate => theme::hex_color("#FFD678").unwrap_or(theme::TEXT),
+        _ => theme::TEXT,
+    });
     let galley = (!label.is_empty()).then(|| ui.painter().layout_no_wrap(label.to_string(), theme::font(fsize, W::Semi), fg));
     let icon_sz = if icon.is_some() { fsize + 3.0 } else { 0.0 };
     let gap = if icon.is_some() && galley.is_some() { 7.0 } else { 0.0 };
@@ -81,25 +89,21 @@ pub fn button_ex(ui: &mut Ui, style: Btn, icon: Option<&str>, label: &str, color
     if ui.is_rect_visible(rect) {
         let enabled = ui.is_enabled();
         let fade = |c: Color32| if enabled { c } else { c.gamma_multiply(0.45) };
-        let (top, bottom, border) = style.colors();
-        let r = CornerRadius::same(14);
+        let (fill, border) = style.colors();
+        let r = CornerRadius::same(style.radius());
         let p = ui.painter();
-        if top.a() > 0 || bottom.a() > 0 {
-            vgradient_rounded(p, rect, 14.0, fade(top), fade(bottom));
+        if fill.a() > 0 {
+            p.rect_filled(rect, r, fade(fill));
         }
         if border.a() > 0 {
             p.rect_stroke(rect, r, Stroke::new(1.0, fade(border)), StrokeKind::Inside);
-            // ince iç parlama çizgisi
-            let y = rect.top() + 1.5;
-            p.line_segment([pos2(rect.left() + 10.0, y), pos2(rect.right() - 10.0, y)], Stroke::new(1.0, fade(argb(0x2E, 0xFF, 0xFF, 0xFF))));
         }
         if enabled && resp.hovered() {
             let hover = match style {
                 Btn::Close => Color32::from_rgb(0xE1, 0x1D, 0x48),
-                Btn::Flat | Btn::Nav(false) => argb(0x22, 0xFF, 0xFF, 0xFF),
-                _ => argb(0x1F, 0xFF, 0xFF, 0xFF),
+                _ => argb(0x1A, 0xFF, 0xFF, 0xFF),
             };
-            p.rect_filled(rect.shrink(if border.a() > 0 { 1.0 } else { 0.0 }), r, hover);
+            p.rect_filled(rect, r, hover);
         }
         let mut x = rect.center().x - content.x / 2.0;
         let cy = rect.center().y;
@@ -123,11 +127,8 @@ pub fn button_ex(ui: &mut Ui, style: Btn, icon: Option<&str>, label: &str, color
 /// Vurgulu (aktif) hap zemini — `Btn::Nav(true)` ile aynı görünüm; alt menüdeki kayan
 /// gösterge için düğmeden bağımsız çizilir.
 pub fn paint_accent_pill(p: &egui::Painter, rect: Rect) {
-    let (top, bottom, border) = Btn::Nav(true).colors();
-    vgradient_rounded(p, rect, 14.0, top, bottom);
-    p.rect_stroke(rect, CornerRadius::same(14), Stroke::new(1.0, border), StrokeKind::Inside);
-    let y = rect.top() + 1.5;
-    p.line_segment([pos2(rect.left() + 10.0, y), pos2(rect.right() - 10.0, y)], Stroke::new(1.0, argb(0x2E, 0xFF, 0xFF, 0xFF)));
+    let (fill, _) = Btn::Nav(true).colors();
+    p.rect_filled(rect, CornerRadius::same(Btn::Nav(true).radius()), fill);
 }
 
 pub fn button(ui: &mut Ui, style: Btn, label: &str) -> Response {
@@ -490,11 +491,12 @@ fn row_impl(ui: &mut Ui, title: &str, desc: &str, control: impl FnOnce(&mut Ui),
         ui.set_width(w);
         control(ui);
         ui.add_space(16.0);
-        ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
-            ui.spacing_mut().item_spacing.y = 4.0;
-            ui.label(theme::text(title, 14.0, W::Semi, theme::TEXT));
+        // Açıklama satırı yok: sade görünüm için açıklama başlığın ipucudur. Başlık denetimle
+        // aynı hizada (dikey ortalı) durur.
+        ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+            let r = ui.label(theme::text(title, 14.0, W::Semi, theme::TEXT));
             if !desc.is_empty() {
-                ui.add(egui::Label::new(theme::muted(desc, 12.0)).wrap());
+                r.on_hover_text(desc);
             }
         });
     });
@@ -502,10 +504,7 @@ fn row_impl(ui: &mut Ui, title: &str, desc: &str, control: impl FnOnce(&mut Ui),
         ui.add_space(12.0);
         body(ui);
     }
-    ui.add_space(14.0 - ui.spacing().item_spacing.y.min(14.0));
-    let y = ui.cursor().top() - ui.spacing().item_spacing.y / 2.0;
-    let r = ui.max_rect();
-    ui.painter().hline(r.left()..=r.right(), y, Stroke::new(1.0, theme::LINE));
+    ui.add_space(10.0 - ui.spacing().item_spacing.y.min(10.0));
 }
 
 /// Tek satır, taşan metni "…" ile kısaltan etiket.

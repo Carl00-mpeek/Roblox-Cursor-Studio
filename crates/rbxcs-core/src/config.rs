@@ -166,7 +166,7 @@ pub fn defaults() -> JObj {
         "quickSwitch": { "1": "", "2": "", "3": "" },
         "quickSwitchKeys": { "1": "Control+Alt+1", "2": "Control+Alt+2", "3": "Control+Alt+3" },
         "animToggleKey": "Control+Alt+0",
-        "applyLastPackOnLaunch": false,
+        "applyLastPackOnLaunch": true,
         "schedulerEnabled": false,
         "schedulerMode": "random",
         "schedulerIntervalMin": 30,

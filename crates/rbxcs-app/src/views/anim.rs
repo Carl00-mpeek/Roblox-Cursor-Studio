@@ -177,10 +177,7 @@ impl App {
         k::header_row(
             ui,
             |ui| {
-                ui.spacing_mut().item_spacing.y = 6.0;
-                ui.label(theme::title(t("animcursor_title"), 28.0));
-                ui.set_max_width(760.0);
-                ui.add(egui::Label::new(theme::muted(t("animcursor_desc"), 13.0)).wrap());
+                ui.label(theme::title(t("animcursor_title"), 28.0)).on_hover_text(t("animcursor_desc"));
             },
             |ui| {
                 ui.spacing_mut().item_spacing.x = 10.0;
@@ -404,8 +401,7 @@ impl App {
             k::card(ui, 16.0, 16, None, |ui| {
                 ui.set_width(ui.available_width());
                 ui.spacing_mut().item_spacing.y = 8.0;
-                ui.label(theme::text(t("animcursor_global_title"), 14.0, W::Bold, theme::TEXT));
-                ui.add(egui::Label::new(theme::muted(t("animcursor_global_desc"), 12.0)).wrap());
+                ui.label(theme::text(t("animcursor_global_title"), 14.0, W::Bold, theme::TEXT)).on_hover_text(t("animcursor_global_desc"));
                 let ms = self.anim.follow.max(1.0);
                 field_head(ui, &t("animcursor_track_interval"), Some(format!("{} ms (~{} Hz)", ms as i64, (1000.0 / ms).round() as i64)));
                 let w = ui.available_width();
@@ -418,8 +414,7 @@ impl App {
             k::card(ui, 16.0, 16, None, |ui| {
                 ui.set_width(ui.available_width());
                 ui.spacing_mut().item_spacing.y = 8.0;
-                ui.label(theme::text(t("animcursor_toggle_title"), 14.0, W::Bold, theme::TEXT));
-                ui.add(egui::Label::new(theme::muted(t("animcursor_toggle_desc"), 12.0)).wrap());
+                ui.label(theme::text(t("animcursor_toggle_title"), 14.0, W::Bold, theme::TEXT)).on_hover_text(t("animcursor_toggle_desc"));
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 10.0;
                     let label = rbxcs_native::hotkeys::label(&anim_key);

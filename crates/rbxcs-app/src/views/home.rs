@@ -1,7 +1,7 @@
 //! Ana sayfa (C# `UI/HomeView.cs`): karşılama başlığı, Roblox'taki etkin imleçler (4 kart:
 //! seç / düzenle / kaldır) ve hızlı araçlar (bağlamda önizleme, renk değiştirici, geri yükle).
 
-use eframe::egui::{self, vec2, Align2, Sense, Stroke, StrokeKind, Ui, Vec2};
+use eframe::egui::{self, pos2, vec2, Align2, Rect, Sense, Stroke, StrokeKind, Ui, Vec2};
 use rbxcs_core::cursor_manager::{self, ActiveCursorInfo};
 use rbxcs_core::{detector, pack_manager};
 
@@ -50,8 +50,9 @@ impl App {
         k::header_row(
             ui,
             |ui| {
-                ui.label(theme::title(t("welcome"), 28.0));
-                ui.label(theme::muted(t("welcome_sub"), 14.0));
+                let name = rbxcs_native::system::greeting_name();
+                let title = if name.is_empty() { t("welcome_anon") } else { tf("welcome", &[("name", &name)]) };
+                ui.label(theme::title(title, 28.0));
             },
             |ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
@@ -99,11 +100,13 @@ impl App {
                         Some(i) if !i.found => (theme::MUTED, String::new()),
                         Some(i) => match &i.active_pack_name {
                             Some(n) => (theme::OK, format!("\"{n}\" {}", t("pack_applied"))),
-                            None => (theme::MUTED, t("not_registered")),
+                            None => (theme::MUTED, String::new()),
                         },
                     };
-                    k::dot(ui, dot_c, 7.0);
-                    ui.label(theme::muted(txt, 12.0));
+                    if !txt.is_empty() {
+                        k::dot(ui, dot_c, 7.0);
+                        ui.label(theme::muted(txt, 12.0));
+                    }
                 });
             },
             |ui| {
@@ -158,44 +161,67 @@ impl App {
             // --- ad
             ui.add_space(12.0);
             ui.label(theme::text(cursor_name(kind), 15.0, W::Bold, theme::TEXT));
-            ui.add_space(2.0);
-            ui.label(theme::muted(detector::target_file(kind).unwrap_or(""), 11.0)).on_hover_text(t("roblox_file"));
             ui.add_space(12.0);
-            // --- düğmeler
-            let w = ((ui.available_width() - 12.0) / 3.0).floor();
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 6.0;
-                let size = vec2(w, 28.0);
-                if k::button_ex(ui, Btn::Small, None, &t("btn_pick"), None, size).clicked() {
-                    if let Some(file) = pick_image() {
-                        editors::Editor::open(self, kind, &file, true);
-                    }
-                }
-                let has = path.as_ref().is_some_and(|p| p.is_file());
-                if ui.add_enabled_ui(has, |ui| k::button_ex(ui, Btn::Small, None, &t("btn_edit"), None, size)).inner.clicked() {
-                    match &path {
-                        Some(p) if p.is_file() => editors::Editor::open(self, kind, p, false),
-                        _ => self.toast(t("cursor_edit_missing"), ToastKind::Error),
-                    }
-                }
-                if ui.add_enabled_ui(has && !original, |ui| k::button_ex(ui, Btn::Danger, None, &t("btn_remove"), None, size)).inner.clicked() {
-                    let name = cursor_name(kind);
-                    let kind = kind.to_string();
-                    self.confirm(tf("cursor_remove_confirm", &[("name", &name)]), move |_app| {
-                        spawn(
-                            move || cursor_manager::restore_one(&kind),
-                            move |app, r| {
-                                match r {
-                                    Ok(_) => app.ok(tf("cursor_removed", &[("name", &name)])),
-                                    Err(e) => app.error("error", e),
-                                }
-                                app.tex.clear();
-                                app.refresh_all();
-                            },
-                        );
-                    });
-                }
-            });
+            self.card_actions(ui, kind, custom, path.as_ref());
         });
+    }
+
+    /// Kart düğmeleri: özel imleç yoksa yalnızca "Seç" (tam genişlik); seçilince ortada
+    /// "Seç" daralır, solda "Düzenle", sağda "Kaldır" kayarak açılır.
+    fn card_actions(&mut self, ui: &mut Ui, kind: &str, custom: bool, path: Option<&std::path::PathBuf>) {
+        let full = ui.available_width();
+        let h = 30.0;
+        let gap = 6.0;
+        let t_ = k::tween(ui, egui::Id::unique(("card-actions", kind)), if custom { 100.0 } else { 0.0 }, 14.0) / 100.0;
+        let third = (full - 2.0 * gap) / 3.0;
+        let pick_w = egui::lerp(full..=third, t_);
+        let side_w = ((full - pick_w - 2.0 * gap * t_) / 2.0).max(0.0);
+        let (row, _) = ui.allocate_exact_size(vec2(full, h), Sense::hover());
+        let edit_r = Rect::from_min_size(row.min, vec2(side_w, h));
+        let pick_r = Rect::from_min_size(pos2(edit_r.right() + gap * t_, row.top()), vec2(pick_w, h));
+        let rem_r = Rect::from_min_size(pos2(pick_r.right() + gap * t_, row.top()), vec2(side_w, h));
+
+        let button_at = |ui: &mut Ui, r: Rect, style: Btn, label: &str, alpha: f32| {
+            ui.scope_builder(egui::UiBuilder::new().max_rect(r), |ui| {
+                if alpha < 1.0 {
+                    ui.multiply_opacity(alpha);
+                }
+                ui.set_clip_rect(r.intersect(ui.clip_rect()));
+                k::button_ex(ui, style, None, label, None, r.size())
+            })
+            .inner
+        };
+
+        if button_at(ui, pick_r, Btn::Small, &t("btn_pick"), 1.0).clicked() {
+            if let Some(file) = pick_image() {
+                editors::Editor::open(self, kind, &file, true);
+            }
+        }
+        if side_w < 12.0 {
+            return;
+        }
+        if button_at(ui, edit_r, Btn::Small, &t("btn_edit"), t_).clicked() {
+            match path {
+                Some(p) if p.is_file() => editors::Editor::open(self, kind, p, false),
+                _ => self.toast(t("cursor_edit_missing"), ToastKind::Error),
+            }
+        }
+        if button_at(ui, rem_r, Btn::Danger, &t("btn_remove"), t_).clicked() {
+            let name = cursor_name(kind);
+            let kind = kind.to_string();
+            self.confirm(tf("cursor_remove_confirm", &[("name", &name)]), move |_app| {
+                spawn(
+                    move || cursor_manager::restore_one(&kind),
+                    move |app, r| {
+                        match r {
+                            Ok(_) => app.ok(tf("cursor_removed", &[("name", &name)])),
+                            Err(e) => app.error("error", e),
+                        }
+                        app.tex.clear();
+                        app.refresh_all();
+                    },
+                );
+            });
+        }
     }
 }

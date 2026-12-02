@@ -72,14 +72,14 @@ fn recolor_controls(ui: &mut Ui, id: &str, rc: &mut ci::Recolor) -> bool {
     let w = ui.available_width();
     let (paint, hue) = (t("recolor_paint"), t("recolor_hue"));
     let mut mode = usize::from(rc.mode == ci::ColorMode::Hue);
-    if k::segments(ui, id, &[paint.as_str(), hue.as_str()], &mut mode, w) {
+    let desc = if rc.mode == ci::ColorMode::Paint { "recolor_paint_desc" } else { "recolor_hue_desc" };
+    let seg = ui.scope(|ui| k::segments(ui, id, &[paint.as_str(), hue.as_str()], &mut mode, w));
+    if seg.inner {
         rc.mode = if mode == 0 { ci::ColorMode::Paint } else { ci::ColorMode::Hue };
         changed = true;
     }
-    ui.add_space(6.0);
-    let desc = if rc.mode == ci::ColorMode::Paint { "recolor_paint_desc" } else { "recolor_hue_desc" };
-    ui.add(egui::Label::new(theme::muted(t(desc), 12.0)).wrap());
-    ui.add_space(10.0);
+    seg.response.on_hover_text(t(desc));
+    ui.add_space(12.0);
     match rc.mode {
         ci::ColorMode::Paint => {
             ui.horizontal_wrapped(|ui| {
@@ -466,8 +466,6 @@ impl Dialog for ColorChanger {
             let rc = self.rc;
             self.previews = self.images.iter().map(|(k, img)| (*k, upload(ui.ctx(), &format!("cc-{k}"), &ci::recolored(img, &rc)))).collect();
         }
-        ui.add(egui::Label::new(theme::muted(t("color_changer_help"), 12.0)).wrap());
-        ui.add_space(12.0);
         let previews = self.previews.clone();
         k::uniform_grid(ui, &previews, previews.len().max(1), 8.0, |ui, _, (kind, tex)| {
             k::card(ui, 8.0, 12, None, |ui| {

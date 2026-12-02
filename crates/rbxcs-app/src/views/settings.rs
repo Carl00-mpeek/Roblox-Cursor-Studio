@@ -288,7 +288,7 @@ impl App {
                 }
             });
             k::settings_row(ui, &t("autolaunch_title"), &t("autolaunch_desc"), |ui| {
-                let mut on = cfg_bool("applyLastPackOnLaunch", false);
+                let mut on = cfg_bool("applyLastPackOnLaunch", true);
                 if k::switch(ui, &mut on) {
                     config::set_key("applyLastPackOnLaunch", Value::Bool(on));
                     self.info(t(if on { "autolaunch_on" } else { "autolaunch_off" }));
@@ -544,8 +544,6 @@ impl App {
         });
         ui.add_space(14.0);
         section(ui, &t("backgrounds"), |ui| {
-            ui.add_space(6.0);
-            ui.add(egui::Label::new(theme::muted(t("background_desc"), 12.0)).wrap());
             ui.add_space(12.0);
             self.backgrounds_grid(ui);
             ui.add_space(8.0);

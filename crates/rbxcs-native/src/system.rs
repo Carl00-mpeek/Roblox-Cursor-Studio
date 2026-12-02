@@ -200,6 +200,38 @@ fn user_name() -> String {
     std::env::var("USERNAME").unwrap_or_default()
 }
 
+/// Karşılama için kullanıcının adı: Windows'taki görünen adın ilk kelimesi (ör. "Ayşe Yılmaz" →
+/// "Ayşe"), yoksa oturum açma adı. Bulunamazsa boş.
+pub fn greeting_name() -> String {
+    use windows_sys::Win32::Security::Authentication::Identity::{GetUserNameExW, NameDisplay};
+    static NAME: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    NAME.get_or_init(|| {
+        let mut buf = [0u16; 256];
+        let mut len = buf.len() as u32;
+        let display = if unsafe { GetUserNameExW(NameDisplay, buf.as_mut_ptr(), &mut len) } != 0 {
+            String::from_utf16_lossy(&buf[..(len as usize).min(buf.len())])
+        } else {
+            String::new()
+        };
+        let raw = if display.trim().is_empty() { user_name() } else { display };
+        first_name(&raw)
+    })
+    .clone()
+}
+
+/// Görünen addan karşılamada kullanılacak kısım: ilk kelime, ilk harfi büyük; e-posta ya da
+/// alan adı biçimindeyse (`ad@…`, `ALAN\ad`) yalnızca ad kısmı.
+fn first_name(raw: &str) -> String {
+    let s = raw.rsplit('\\').next().unwrap_or(raw);
+    let s = s.split('@').next().unwrap_or(s);
+    let word = s.split_whitespace().next().unwrap_or("").chars().take(24).collect::<String>();
+    let mut c = word.chars();
+    match c.next() {
+        Some(f) => f.to_uppercase().chain(c).collect(),
+        None => String::new(),
+    }
+}
+
 /// C#'taki kimlik: SHA-256(kullanıcı adı + "|RBXCursorStudio") büyük harf onaltılık ilk 16 karakter.
 pub fn instance_id(user: &str) -> String {
     let hash = Sha256::digest(format!("{user}|RBXCursorStudio").as_bytes());
@@ -369,6 +401,15 @@ fn serve_once(name: &[u16], stop: &AtomicBool) -> std::io::Result<Option<String>
 mod tests {
     use super::*;
     use std::sync::mpsc::channel;
+
+    #[test]
+    fn greeting_names() {
+        assert_eq!(first_name("Ayşe Yılmaz"), "Ayşe");
+        assert_eq!(first_name("demha"), "Demha");
+        assert_eq!(first_name("DESKTOP-1\\oyuncu"), "Oyuncu");
+        assert_eq!(first_name("ali@outlook.com"), "Ali");
+        assert_eq!(first_name("  "), "");
+    }
 
     #[test]
     fn instance_id_matches_csharp_format() {

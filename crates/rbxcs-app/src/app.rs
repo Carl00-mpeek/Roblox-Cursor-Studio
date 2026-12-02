@@ -895,10 +895,11 @@ impl eframe::App for App {
         self.paint_background(ui, full);
 
         egui::Panel::top("top")
+            .show_separator_line(false)
             .exact_size(64.0)
             .frame(egui::Frame::NONE.inner_margin(Margin { left: 20, right: 10, top: 0, bottom: 0 }))
             .show(ui, |ui| self.top_bar(ui));
-        egui::Panel::bottom("dock").exact_size(92.0).frame(egui::Frame::NONE).show(ui, |ui| self.dock(ui));
+        egui::Panel::bottom("dock").show_separator_line(false).exact_size(92.0).frame(egui::Frame::NONE).show(ui, |ui| self.dock(ui));
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE.inner_margin(Margin { left: 28, right: 28, top: 6, bottom: 0 }))
             .show(ui, |ui| {
