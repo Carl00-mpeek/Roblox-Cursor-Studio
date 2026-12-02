@@ -13,7 +13,7 @@ RBX Cursor Studio bağımsız, topluluk yapımı bir araçtır — **Roblox Corp
 
 ---
 
-**Güncel sürüm: 6.1.0**
+**Güncel sürüm: 7.0.0**
 
 ## 🎬 Tanıtım videosu
 
@@ -21,6 +21,15 @@ RBX Cursor Studio bağımsız, topluluk yapımı bir araçtır — **Roblox Corp
 [▶️ Tanıtım videosunu izle](https://www.youtube.com/watch?v=YOUR_VIDEO_ID)
 
 ---
+
+## 🆕 7.0.0 ile gelenler
+
+- **Roblox font değiştirici** — yeni **Font** sayfası: bir font kütüphanesi tut (istediğin .ttf/.otf'yi ekle; "Font bul" Google Fonts'u açar), canlı önizle, kalın yazılar için ayrı font seç, fontu her yerde ya da yalnızca seçtiğin yazı ailelerinde kullan. Orijinaller yedeklenir, Roblox güncellenince font yeniden uygulanır
+- **Yeni renk değiştirici** — **Boya** imleci seçtiğin renge çevirir (beyaz imleçler dahil), gölgeleri ve koyu kenarı korur; **Ton kaydır** renkli imleçlerin renklerini döndürür; hazır renkler ve güç ayarı
+- **Daha sade tasarım** — düz düğmeler, ara çizgiler yok, daha az küçük yazı (ayrıntı için başlığın üzerine gel), kayan alt menü ve sayfa geçişleri, "Seç"in altından süzülen kart düğmeleri
+- **Ayarlar yeniden düzenlendi**: Genel, Görünüm, Efektler, Otomasyon; yeni **Sistem rengi** teması (Windows vurgu rengini izler), arkaplan karartma / bulanıklık / sade ve **Animasyonları azalt**
+- **Daha güvenli** — paket adlarında sıkı kontrol (yanlışlıkla veri silme yok), daha sağlam .ani ve görsel yükleme
+- Çökme kaydı: uygulama beklenmedik şekilde kapanırsa ayrıntılar `error.log`'a yazılır ve bir sonraki açılışta haber verilir
 
 ## 🆕 6.1.0 ile gelenler
 
@@ -140,7 +149,7 @@ cargo build --release -p rbxcs-app
 # → target/release/rbx-cursor-studio.exe
 ```
 
-`v*` ile başlayan bir tag push'larsan (örn. `v6.1.0`, kök `Cargo.toml` içindeki `version` ile aynı olmalı) GitHub Actions exe'yi derleyip bir Release'e ekler. Kodun düzeni için [ARCHITECTURE.md](ARCHITECTURE.md).
+`v*` ile başlayan bir tag push'larsan (örn. `v7.0.0`, kök `Cargo.toml` içindeki `version` ile aynı olmalı) GitHub Actions exe'yi derleyip bir Release'e ekler. Kodun düzeni için [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ---
 

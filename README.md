@@ -13,7 +13,7 @@ RBX Cursor Studio is an independent, community-made tool — **not affiliated wi
 
 ---
 
-**Current version: 6.1.0**
+**Current version: 7.0.0**
 
 ## 🎬 Demo video
 
@@ -21,6 +21,15 @@ RBX Cursor Studio is an independent, community-made tool — **not affiliated wi
 [▶️ Watch the demo video](https://www.youtube.com/watch?v=YOUR_VIDEO_ID)
 
 ---
+
+## 🆕 What's New in 7.0.0
+
+- **Roblox font changer** — a new **Font** page: keep a font library (add any .ttf/.otf, "Find fonts" opens Google Fonts), preview it live, pick a separate font for bold text, and use it everywhere or only in the font families you choose. Originals are backed up and the font is re-applied after Roblox updates
+- **New color changer** — **Paint** turns any cursor into the color you pick (white cursors too) while keeping shading and the dark outline; **Shift hue** rotates colorful cursors; preset colors and a strength slider
+- **Cleaner, calmer design** — flat buttons, no divider lines, fewer captions (hover a title for details), sliding dock and page transitions, cursor card buttons that slide out from under "Select"
+- **Settings reorganized** into General, Appearance, Effects and Automation; new **System color** theme (follows your Windows accent color), background dim / blur / plain, and **Reduce animations**
+- **Safer** — stricter pack names (no more accidental data loss), hardened .ani and image loading
+- Crash log: if the app closes unexpectedly, details are written to `error.log` and you're told on the next start
 
 ## 🆕 What's New in 6.1.0
 
@@ -135,7 +144,7 @@ cargo build --release -p rbxcs-app
 # → target/release/rbx-cursor-studio.exe
 ```
 
-Pushing a `v*` tag (e.g. `v6.1.0`, matching `version` in the root `Cargo.toml`) makes GitHub Actions build the exe and attach it to a Release. See [ARCHITECTURE.md](ARCHITECTURE.md) for how the code is organised.
+Pushing a `v*` tag (e.g. `v7.0.0`, matching `version` in the root `Cargo.toml`) makes GitHub Actions build the exe and attach it to a Release. See [ARCHITECTURE.md](ARCHITECTURE.md) for how the code is organised.
 
 ---
 

@@ -11,7 +11,6 @@ rbxcs-core = { path = "../rbxcs-core" }
 serde_json = { version = "1", features = ["preserve_order"] }
 png = "0.18"
 sha2 = "0.10"
-ed25519-dalek = { version = "2", default-features = false }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.59", features = [

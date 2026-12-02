@@ -2,13 +2,7 @@
 //! indirme. İndirilen dosya yalnızca resmi GitHub Release asset adresinden gelir; boyutu ve
 //! SHA-256 özeti doğrulanmadan asla çalıştırılmaz.
 //!
-//! Özetin kaynağı:
-//! - `UPDATE_PUBLIC_KEY` tanımlıysa (önerilen): Release'teki `SHA256SUMS.txt`, CI'ın özel
-//!   anahtarla ürettiği `SHA256SUMS.txt.sig` Ed25519 imzasıyla doğrulanır ve özet yalnızca
-//!   bu imzalı dosyadan alınır. GitHub hesabı/Release ele geçirilse bile özel anahtar olmadan
-//!   sahte exe kabul edilmez. İmza yoksa ya da geçersizse güncelleme yapılmaz.
-//! - Tanımlı değilse: GitHub'ın `digest` alanı ya da CI'ın sürüm notlarına yazdığı satır
-//!   (yalnızca aktarım bütünlüğü; yayıncının kimliğini kanıtlamaz).
+//! Özet GitHub'ın `digest` alanından ya da CI'ın sürüm notlarına yazdığı tablodan alınır.
 //!
 //! Doğrulanan dosya, çalıştırılana kadar yazmaya/silmeye kapalı bir tanıtıcıyla açık tutulur ve
 //! bu tanıtıcı üzerinden yeniden özetlenir; böylece doğrulama ile çalıştırma arasında
@@ -37,14 +31,6 @@ pub const CHECK_INTERVAL: Duration = Duration::from_secs(6 * 3600);
 const ALLOWED_HOSTS: [&str; 3] = ["github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"];
 const USER_AGENT: &str = "RBX-Cursor-Studio-Updater";
 
-/// Güncelleme imzası için Ed25519 açık anahtarı (64 haneli onaltılık). Üretmek için:
-/// `cargo run -p rbxcs-sign -- keygen` — özel anahtarı GitHub'da `RBXCS_UPDATE_SIGNING_KEY`
-/// secret'ına, açık anahtarı buraya yazın. Boşsa imza denetimi yapılmaz (eski davranış).
-/// Bir kez tanımlandıktan sonra imzasız Release'ler güncelleme olarak YÜKLENMEZ.
-pub const UPDATE_PUBLIC_KEY: &str = "";
-const SUMS_NAME: &str = "sha256sums.txt";
-const SUMS_SIG_NAME: &str = "sha256sums.txt.sig";
-const MAX_SUMS_BYTES: usize = 64 * 1024;
 const FILE_SHARE_READ: u32 = 0x1;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -63,9 +49,6 @@ pub struct ReleaseInfo {
     pub notes: String,
     pub setup_asset: Option<ReleaseAsset>,
     pub portable_asset: Option<ReleaseAsset>,
-    /// İmzalı özet dosyası ve imzası (varsa).
-    pub sums_asset: Option<ReleaseAsset>,
-    pub sums_sig_asset: Option<ReleaseAsset>,
 }
 
 /// Uygulama sürümü ("6.1.0"); C#'taki derleme sürümünün Major.Minor.Build kısmı.
@@ -139,55 +122,6 @@ fn pick_asset(assets: Option<&Vec<Value>>, body: &str, prefixes: &[&str]) -> Opt
     })
 }
 
-fn asset_named(assets: Option<&Vec<Value>>, name: &str) -> Option<ReleaseAsset> {
-    let found = assets?.iter().filter_map(Value::as_object).find(|a| a.str_or("name", "").eq_ignore_ascii_case(name))?;
-    Some(ReleaseAsset {
-        name: found.str_or("name", "").to_string(),
-        url: found.get("browser_download_url")?.as_str()?.to_string(),
-        size: found.num_or("size", 0.0) as i64,
-        sha256: None,
-    })
-}
-
-fn unhex<const N: usize>(s: &str) -> Option<[u8; N]> {
-    let s = s.trim();
-    if s.len() != N * 2 || !s.is_ascii() {
-        return None;
-    }
-    let mut out = [0u8; N];
-    for (i, o) in out.iter_mut().enumerate() {
-        *o = u8::from_str_radix(&s[i * 2..i * 2 + 2], 16).ok()?;
-    }
-    Some(out)
-}
-
-/// `sums` içeriğinin `sig_hex` (128 haneli onaltılık Ed25519 imzası) ile `public_key_hex`
-/// anahtarına göre imzalandığını doğrular.
-pub fn verify_signed_sums(sums: &[u8], sig_hex: &str, public_key_hex: &str) -> Result<()> {
-    use ed25519_dalek::{Signature, VerifyingKey};
-    let pk = unhex::<32>(public_key_hex)
-        .and_then(|b| VerifyingKey::from_bytes(&b).ok())
-        .ok_or_else(|| Error::new("Güncelleme açık anahtarı geçersiz."))?;
-    let sig = unhex::<64>(sig_hex).ok_or_else(|| Error::new("Güncelleme imzası geçersiz biçimde."))?;
-    pk.verify_strict(sums, &Signature::from_bytes(&sig))
-        .map_err(|_| Error::new("Güncelleme imzası doğrulanamadı. Güvenlik nedeniyle dosya çalıştırılmadı."))
-}
-
-/// sha256sum biçimindeki (`<özet>  <dosya adı>`) imzalı listeden, türü (`prefixes`) ve sürümü
-/// (`version`) tutan exe'nin özetini bulur. Sürüm şartı, eski bir sürümün imzalı listesinin
-/// yeni bir Release'te yeniden kullanılmasını (sürüm düşürme) engeller.
-pub fn sha_from_sums(text: &str, prefixes: &[&str], version: &str) -> Option<String> {
-    let core = strip_v(version.trim()).split(['-', '_', '+']).next().unwrap_or("").to_string();
-    if core.is_empty() {
-        return None;
-    }
-    text.lines().find_map(|line| {
-        let (hash, name) = line.trim().split_once(char::is_whitespace)?;
-        let name = name.trim().trim_start_matches('*');
-        (is_sha256_hex(hash) && matches_asset(name, prefixes) && name.contains(core.as_str())).then(|| hash.to_lowercase())
-    })
-}
-
 /// GitHub API yanıtını çözümler (ağdan bağımsız, test edilebilir).
 pub fn parse_release(release: &JObj, local_version: &str) -> ReleaseInfo {
     let tag = release.str_or("tag_name", "");
@@ -203,8 +137,6 @@ pub fn parse_release(release: &JObj, local_version: &str) -> ReleaseInfo {
         url: Some(release.str_or("html_url", "").to_string()),
         setup_asset: pick_asset(assets, body, &["setup", "kurulum"]),
         portable_asset: pick_asset(assets, body, &["portable"]),
-        sums_asset: asset_named(assets, SUMS_NAME),
-        sums_sig_asset: asset_named(assets, SUMS_SIG_NAME),
         notes: String::from_utf16_lossy(&units),
         version: Some(remote),
     }
@@ -285,17 +217,9 @@ pub fn download_and_install(mut progress: impl FnMut(i32)) -> Result<PathBuf> {
     if !asset.name.to_lowercase().ends_with(".exe") {
         return Err(Error::new("Güncelleme asset'i EXE değil."));
     }
-    let prefixes: &[&str] = if portable { &["portable"] } else { &["setup", "kurulum"] };
-    let expected_sha = if UPDATE_PUBLIC_KEY.is_empty() {
-        asset.sha256.clone().ok_or_else(|| {
-            Error::new("GitHub Release dosyası için SHA-256 özeti bulunamadı. Güvenlik nedeniyle dosya çalıştırılmadı.")
-        })?
-    } else {
-        signed_sha(&latest, prefixes)?
-    };
-    if asset.sha256.as_deref().is_some_and(|d| d != expected_sha) {
-        return Err(Error::new("GitHub'ın bildirdiği özet imzalı özetle uyuşmuyor. Dosya çalıştırılmadı."));
-    }
+    let expected_sha = asset.sha256.clone().ok_or_else(|| {
+        Error::new("GitHub Release dosyası için SHA-256 özeti bulunamadı. Güvenlik nedeniyle dosya çalıştırılmadı.")
+    })?;
 
     let version = sanitize_version(latest.version.as_deref().unwrap_or("update"));
     let file_name = if portable {
@@ -336,26 +260,6 @@ pub fn download_and_install(mut progress: impl FnMut(i32)) -> Result<PathBuf> {
     Ok(dest)
 }
 
-/// İmzalı `SHA256SUMS.txt`'yi indirir, imzasını doğrular ve bu sürümün exe özetini döndürür.
-fn signed_sha(latest: &ReleaseInfo, prefixes: &[&str]) -> Result<String> {
-    let (Some(sums), Some(sig)) = (&latest.sums_asset, &latest.sums_sig_asset) else {
-        return Err(Error::new(
-            "Bu sürüm imzalı değil (SHA256SUMS.txt.sig bulunamadı). Güvenlik nedeniyle güncelleme yapılmadı.",
-        ));
-    };
-    for a in [sums, sig] {
-        if !is_expected_asset_url(&a.url) {
-            return Err(Error::new("GitHub Release asset adresi doğrulanamadı."));
-        }
-    }
-    let sums_bytes = download_small(&sums.url, MAX_SUMS_BYTES)?;
-    let sig_bytes = download_small(&sig.url, 1024)?;
-    verify_signed_sums(&sums_bytes, &String::from_utf8_lossy(&sig_bytes), UPDATE_PUBLIC_KEY)?;
-    let version = latest.version.as_deref().unwrap_or("");
-    sha_from_sums(&String::from_utf8_lossy(&sums_bytes), prefixes, version)
-        .ok_or_else(|| Error::new("İmzalı özet listesinde bu sürümün dosyası bulunamadı. Güncelleme yapılmadı."))
-}
-
 /// İzin verilen hostlar dışına çıkmadan yönlendirmeleri izleyerek bir Release asset'ini açar.
 fn open_asset(start_url: &str, timeout_ms: i32) -> Result<http::Response> {
     let mut url = start_url.to_string();
@@ -380,22 +284,6 @@ fn open_asset(start_url: &str, timeout_ms: i32) -> Result<http::Response> {
             return Err(Error::new(format!("İndirme hatası: HTTP {}", res.status)));
         }
         return Ok(res);
-    }
-}
-
-fn download_small(url: &str, limit: usize) -> Result<Vec<u8>> {
-    let mut res = open_asset(url, 30_000)?;
-    let mut out = Vec::new();
-    let mut buf = vec![0u8; 16384];
-    loop {
-        let n = res.read(&mut buf)?;
-        if n == 0 {
-            return Ok(out);
-        }
-        out.extend_from_slice(&buf[..n]);
-        if out.len() > limit {
-            return Err(Error::new("Yanıt çok büyük."));
-        }
     }
 }
 
@@ -547,28 +435,6 @@ mod tests {
         assert!(matches_asset("RBX.Cursor.Studio.Setup.6.0.0.exe", &["setup", "kurulum"]));
         assert!(!matches_asset("RBX.Cursor.Studio.Portable.6.0.0.zip", &["portable"]));
         assert!(!matches_asset("Other.Portable.exe", &["portable"]));
-    }
-
-    #[test]
-    fn signed_sums_verification() {
-        use ed25519_dalek::{Signer, SigningKey};
-        let hex = |b: &[u8]| b.iter().map(|x| format!("{x:02x}")).collect::<String>();
-        let key = SigningKey::from_bytes(&[7u8; 32]);
-        let pk = hex(key.verifying_key().as_bytes());
-        let (s, p) = ("a".repeat(64), "b".repeat(64));
-        let sums = format!("{s}  RBX Cursor Studio Portable 6.2.0.exe\n{p}  RBX Cursor Studio Setup 6.2.0.exe\n");
-        let sig = hex(&key.sign(sums.as_bytes()).to_bytes());
-        assert!(verify_signed_sums(sums.as_bytes(), &sig, &pk).is_ok());
-        assert!(verify_signed_sums(format!("{sums}x").as_bytes(), &sig, &pk).is_err());
-        let other = hex(SigningKey::from_bytes(&[8u8; 32]).verifying_key().as_bytes());
-        assert!(verify_signed_sums(sums.as_bytes(), &sig, &other).is_err());
-        assert!(verify_signed_sums(sums.as_bytes(), "zz", &pk).is_err());
-
-        assert_eq!(sha_from_sums(&sums, &["setup", "kurulum"], "v6.2.0").as_deref(), Some(p.as_str()));
-        assert_eq!(sha_from_sums(&sums, &["portable"], "6.2.0_hotfix").as_deref(), Some(s.as_str()));
-        // Eski sürümün imzalı listesi yeni sürüm için kabul edilmez (sürüm düşürme).
-        assert_eq!(sha_from_sums(&sums, &["setup"], "v6.3.0"), None);
-        assert_eq!(sha_from_sums("xyz  RBX Cursor Studio Setup 6.2.0.exe", &["setup"], "6.2.0"), None);
     }
 
     #[test]
