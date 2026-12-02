@@ -120,6 +120,16 @@ pub fn button_ex(ui: &mut Ui, style: Btn, icon: Option<&str>, label: &str, color
     }
 }
 
+/// Vurgulu (aktif) hap zemini — `Btn::Nav(true)` ile aynı görünüm; alt menüdeki kayan
+/// gösterge için düğmeden bağımsız çizilir.
+pub fn paint_accent_pill(p: &egui::Painter, rect: Rect) {
+    let (top, bottom, border) = Btn::Nav(true).colors();
+    vgradient_rounded(p, rect, 14.0, top, bottom);
+    p.rect_stroke(rect, CornerRadius::same(14), Stroke::new(1.0, border), StrokeKind::Inside);
+    let y = rect.top() + 1.5;
+    p.line_segment([pos2(rect.left() + 10.0, y), pos2(rect.right() - 10.0, y)], Stroke::new(1.0, argb(0x2E, 0xFF, 0xFF, 0xFF)));
+}
+
 pub fn button(ui: &mut Ui, style: Btn, label: &str) -> Response {
     button_ex(ui, style, None, label, None, Vec2::ZERO)
 }

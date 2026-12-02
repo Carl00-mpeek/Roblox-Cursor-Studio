@@ -195,6 +195,52 @@ pub enum View {
     Settings,
 }
 
+impl View {
+    /// Alt menüdeki sırası (geçiş animasyonunun yönü için).
+    fn order(self) -> i32 {
+        match self {
+            View::Home => 0,
+            View::Packs => 1,
+            View::Anim => 2,
+            View::Fonts => 3,
+            View::Settings => 4,
+        }
+    }
+}
+
+/// Sayfa geçişi: içerik kayarak ve belirginleşerek gelir.
+const PAGE_ANIM_SECS: f32 = 0.24;
+const PAGE_SLIDE_PX: f32 = 28.0;
+/// Alt menüdeki vurgu hapının yeni sekmeye kayma süresi.
+const NAV_ANIM_SECS: f32 = 0.28;
+
+fn ease_out_cubic(t: f32) -> f32 {
+    1.0 - (1.0 - t.clamp(0.0, 1.0)).powi(3)
+}
+
+fn lerp_rect(a: Rect, b: Rect, t: f32) -> Rect {
+    Rect::from_min_max(a.min + (b.min - a.min) * t, a.max + (b.max - a.max) * t)
+}
+
+/// Alt menü göstergesinin animasyon durumu.
+struct NavAnim {
+    index: usize,
+    from: Rect,
+    to: Rect,
+    start: Instant,
+}
+
+impl NavAnim {
+    fn current(&self, now: Instant) -> (Rect, bool) {
+        let t = now.duration_since(self.start).as_secs_f32() / NAV_ANIM_SECS;
+        if t >= 1.0 {
+            (self.to, true)
+        } else {
+            (lerp_rect(self.from, self.to, ease_out_cubic(t)), false)
+        }
+    }
+}
+
 pub enum DlgResult {
     Keep,
     Close,
@@ -244,6 +290,11 @@ pub struct App {
     pub anim: views::anim::AnimState,
     pub fonts: views::fonts::FontsState,
     pub settings: views::settings::SettingsState,
+    /// Alt menü düğmelerinin bir önceki karedeki yerleri (gösterge bunlara göre çizilir).
+    dock_rects: Vec<Rect>,
+    nav_anim: Option<NavAnim>,
+    /// Sayfa geçişi: (başlangıç, yön: +1 sağdan, -1 soldan).
+    page_anim: Option<(Instant, f32)>,
     rx: Receiver<Msg>,
 }
 
@@ -283,6 +334,9 @@ impl App {
             anim: Default::default(),
             fonts: Default::default(),
             settings: views::settings::SettingsState::new(),
+            dock_rects: Vec::new(),
+            nav_anim: None,
+            page_anim: None,
             rx,
         };
         app.apply_background_from_config();
@@ -329,8 +383,43 @@ impl App {
     }
 
     pub fn navigate(&mut self, v: View) {
+        if v != self.view {
+            let dir = if v.order() > self.view.order() { 1.0 } else { -1.0 };
+            self.page_anim = Some((Instant::now(), dir));
+            self.ctx.request_repaint();
+        }
         self.view = v;
         self.invalidate();
+    }
+
+    /// Sayfa geçişinin bu karedeki (yatay kayma, opaklık) değeri.
+    fn page_transition(&mut self) -> (f32, f32) {
+        let Some((start, dir)) = self.page_anim else { return (0.0, 1.0) };
+        let t = start.elapsed().as_secs_f32() / PAGE_ANIM_SECS;
+        if t >= 1.0 {
+            self.page_anim = None;
+            return (0.0, 1.0);
+        }
+        self.ctx.request_repaint();
+        let e = ease_out_cubic(t);
+        (dir * PAGE_SLIDE_PX * (1.0 - e), 0.2 + 0.8 * e)
+    }
+
+    /// Alt menü göstergesinin bu karedeki yeri. Sekme değişince eski yerden yenisine kayar;
+    /// aynı sekmede düğme yeri değişirse (pencere boyutu, dil) bekletmeden oraya oturur.
+    fn nav_indicator(&mut self, index: usize, to: Rect) -> Rect {
+        let now = Instant::now();
+        let next = match self.nav_anim.take() {
+            Some(a) if a.index == index => NavAnim { to, from: if a.to == to { a.from } else { to }, ..a },
+            Some(a) => NavAnim { index, from: a.current(now).0, to, start: now },
+            None => NavAnim { index, from: to, to, start: now },
+        };
+        let (rect, done) = next.current(now);
+        if !done {
+            self.ctx.request_repaint();
+        }
+        self.nav_anim = Some(next);
+        rect
     }
 
     pub fn open(&mut self, d: impl Dialog + 'static) -> u64 {
@@ -648,11 +737,24 @@ impl App {
         p.rect_stroke(pill, 24, Stroke::new(1.0, theme::LINE), StrokeKind::Inside);
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(pill.shrink(8.0)).layout(egui::Layout::left_to_right(egui::Align::Center)));
         child.spacing_mut().item_spacing.x = 6.0;
+        // Kayan vurgu: önceki karedeki düğme yerlerine göre, düğmelerin altına çizilir.
+        let active = items.iter().position(|(v, _, _)| *v == self.view);
+        let target = active.and_then(|i| self.dock_rects.get(i).copied().map(|r| (i, r)));
+        let indicator = target.map(|(i, r)| self.nav_indicator(i, r));
+        if let Some(r) = indicator {
+            k::paint_accent_pill(child.painter(), r);
+        }
+        let mut rects = Vec::with_capacity(items.len());
         for (v, icon, key) in items {
-            if k::icon_button(&mut child, Btn::Nav(self.view == v), icon, &t(key)).clicked() && self.view != v {
+            // Gösterge çizildiyse düğmeler saydam kalır; ilk karede klasik vurgulu düğme.
+            let style = Btn::Nav(indicator.is_none() && self.view == v);
+            let resp = k::icon_button(&mut child, style, icon, &t(key));
+            rects.push(resp.rect);
+            if resp.clicked() && self.view != v {
                 self.navigate(v);
             }
         }
+        self.dock_rects = rects;
         // sağ alt Roblox rozeti
         let (dot, text) = if !self.roblox.checked {
             (theme::MUTED, t("checking"))
@@ -791,12 +893,19 @@ impl eframe::App for App {
         egui::Panel::bottom("dock").exact_size(92.0).frame(egui::Frame::NONE).show(ui, |ui| self.dock(ui));
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE.inner_margin(Margin { left: 28, right: 28, top: 6, bottom: 0 }))
-            .show(ui, |ui| match self.view {
-                View::Home => self.home_ui(ui),
-                View::Packs => self.packs_ui(ui),
-                View::Anim => self.anim_ui(ui),
-                View::Fonts => self.fonts_ui(ui),
-                View::Settings => self.settings_ui(ui),
+            .show(ui, |ui| {
+                let (dx, alpha) = self.page_transition();
+                if alpha < 1.0 {
+                    ui.multiply_opacity(alpha);
+                }
+                let rect = ui.max_rect().translate(vec2(dx, 0.0));
+                ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| match self.view {
+                    View::Home => self.home_ui(ui),
+                    View::Packs => self.packs_ui(ui),
+                    View::Anim => self.anim_ui(ui),
+                    View::Fonts => self.fonts_ui(ui),
+                    View::Settings => self.settings_ui(ui),
+                });
             });
 
         self.show_modals(&ctx);
