@@ -8,7 +8,7 @@
 </p>
 
 <p align="center">
-  <a href="../../releases/latest"><b>⬇️ En son sürümü indir (7.0.0)</b></a>
+  <a href="../../releases/latest"><b>⬇️ En son sürümü indir (7.0.1)</b></a>
 </p>
 
 ---
@@ -87,8 +87,8 @@
 
 | Dosya | Ne işe yarar |
 |---|---|
-| `RBX Cursor Studio Setup 7.0.0.exe` | Kurulum. Kullanıcın için kurar (yönetici izni gerekmez), kısayol, `.rbxcursor` ilişkilendirmesi ve kaldırıcı ekler |
-| `RBX Cursor Studio Portable 7.0.0.exe` | Tek exe. İndir ve çalıştır, kurulum yok |
+| `RBX Cursor Studio Setup 7.0.1.exe` | Kurulum. Kullanıcın için kurar (yönetici izni gerekmez), kısayol, `.rbxcursor` ilişkilendirmesi ve kaldırıcı ekler |
+| `RBX Cursor Studio Portable 7.0.1.exe` | Tek exe. İndir ve çalıştır, kurulum yok |
 
 Her sürümde dosyaların SHA-256 özetleri yer alır (notlarda ve `SHA256SUMS.txt` içinde). Yalnızca bu depodan indir.
 
