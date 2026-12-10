@@ -137,7 +137,16 @@ pub fn list_packs() -> Vec<PackInfo> {
     dirs.sort();
     for dir in dirs {
         let name = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        if name.starts_with(TRASH_PREFIX) {
+            let _ = remove_tree(&dir);
+            continue;
+        }
         if name.starts_with("__tmp_apply__") || name.starts_with('.') {
+            continue;
+        }
+        // Silinirken kilitli kalmış boş klasör paket değildir; temizlemeyi dene.
+        if has_no_files(&dir) {
+            let _ = remove_tree(&dir);
             continue;
         }
         let mut info = PackInfo { name, dir: dir.clone(), ..Default::default() };
@@ -235,7 +244,7 @@ fn copy_sources_to_pack(name: &str, resolver: impl Fn(&str, &str) -> Option<Path
             bail!("Kaydedilecek cursor bulunamadı. Önce cursor seçin veya Roblox cursorlarının bulunduğundan emin olun.");
         }
         if dst.is_dir() {
-            if let Err(e) = fs::remove_dir_all(&dst) {
+            if let Err(e) = remove_dir_retry(&dst, &[0, 40, 80, 150, 250, 400]) {
                 bail!("Eski paket silinemedi: {e}");
             }
         }
@@ -417,7 +426,7 @@ fn persist_external_anim(src_dir: &Path) -> Result<PathBuf> {
             fs::copy(meta_path(src_dir), meta_path(&staging))?;
         }
         if dst.is_dir() {
-            fs::remove_dir_all(&dst)?;
+            remove_dir_retry(&dst, &[0, 40, 80, 150, 250, 400])?;
         }
         fs::rename(&staging, &dst)?;
         Ok(())
@@ -468,10 +477,106 @@ pub fn apply_pack_to_current(name: &str) -> Result<usize> {
     Ok(count)
 }
 
+/// Silinen paketlerin taşındığı gizli klasörlerin ön eki (`list_packs` bunları atlar ve temizler).
+const TRASH_PREFIX: &str = ".deleted-";
+
+/// Meşgul hataları — 5: erişim engellendi (silinmeyi bekleyen dosya), 32: başka işlem kullanıyor,
+/// 145: klasör boş değil (içindekiler henüz tam silinmedi).
+fn is_busy(e: &std::io::Error) -> bool {
+    matches!(e.raw_os_error(), Some(5 | 32 | 145))
+}
+
+/// Klasörü içeriğiyle siler: dosyalar `remove_file`, klasörler `remove_dir` (DeleteFileW /
+/// RemoveDirectoryW) ile. `fs::remove_dir_all` Windows'ta klasörü kendi bayraklarıyla açtığı için
+/// uygulanmış paketin klasöründe os error 32 verip boş klasörü geride bırakıyordu; klasik yol
+/// aynı durumda sorunsuz siliyor.
+fn remove_tree(dir: &Path) -> std::io::Result<()> {
+    for e in fs::read_dir(dir)? {
+        let e = e?;
+        let p = e.path();
+        if e.file_type()?.is_dir() {
+            remove_tree(&p)?;
+        } else {
+            if let Ok(m) = fs::metadata(&p) {
+                let mut perm = m.permissions();
+                if perm.readonly() {
+                    #[allow(clippy::permissions_set_readonly_false)]
+                    perm.set_readonly(false);
+                    let _ = fs::set_permissions(&p, perm);
+                }
+            }
+            match fs::remove_file(&p) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
+                _ => {}
+            }
+        }
+    }
+    fs::remove_dir(dir)
+}
+
+/// Klasörü siler; meşgul hatalarında verilen aralıklarla yeniden dener.
+fn remove_dir_retry(dir: &Path, delays: &[u64]) -> std::io::Result<()> {
+    let mut last = Ok(());
+    for &delay in delays {
+        if delay > 0 {
+            sleep(Duration::from_millis(delay));
+        }
+        match remove_tree(dir) {
+            Ok(()) => return Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(e) if is_busy(&e) => last = Err(e),
+            Err(e) => return Err(e),
+        }
+    }
+    last
+}
+
+/// Klasörde (alt klasörler dahil) hiç dosya kalmadı mı?
+fn has_no_files(dir: &Path) -> bool {
+    let Ok(rd) = fs::read_dir(dir) else { return true };
+    rd.flatten().all(|e| e.path().is_dir() && has_no_files(&e.path()))
+}
+
+/// Arka planda, klasörü tutan işlem bırakana kadar silmeyi dener (yaklaşık 30 sn).
+fn remove_later(dir: PathBuf) {
+    thread::spawn(move || {
+        let _ = remove_dir_retry(&dir, &[500, 1000, 2000, 3000, 5000, 8000, 10000]);
+    });
+}
+
+/// Paketi siler. Uygulanmış paketin klasörü silme anında bir süre başka bir işlem tarafından açık
+/// tutulabiliyor (os error 32): dosyalar siliniyor ama boş klasör kalıyordu. Bu yüzden klasör önce
+/// gizli bir çöp adına taşınıp silinir; yine de kilitli kalan boş klasör listede görünmez, arka
+/// planda (ya da bir sonraki listelemede) temizlenir.
 pub fn delete_pack(name: &str) -> Result<()> {
     let dir = pack_dir(name)?;
-    if dir.is_dir() {
-        fs::remove_dir_all(dir)?;
+    if dir.exists() {
+        let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+        let trash = paths().packs.join(format!("{TRASH_PREFIX}{stamp}"));
+        let mut moved = false;
+        for delay in [0u64, 50, 150, 300] {
+            if delay > 0 {
+                sleep(Duration::from_millis(delay));
+            }
+            match fs::rename(&dir, &trash) {
+                Ok(()) => {
+                    moved = true;
+                    break;
+                }
+                Err(e) if is_busy(&e) => {}
+                Err(_) => break,
+            }
+        }
+        let target = if moved { trash } else { dir };
+        match remove_dir_retry(&target, &[0, 40, 80, 150, 250, 400]) {
+            Ok(()) => {}
+            // Dosyalar gitti, yalnızca kilitli boş klasör kaldı: paket fiilen silindi.
+            Err(e) if is_busy(&e) && has_no_files(&target) => remove_later(target),
+            Err(e) => return Err(e.into()),
+        }
+    }
+    if config::get_str("lastPack") == name {
+        config::set_key("lastPack", "".into());
     }
     Ok(())
 }
