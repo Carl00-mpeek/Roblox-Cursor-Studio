@@ -8,7 +8,7 @@
 </p>
 
 <p align="center">
-  <a href="../../releases/latest"><b>⬇️ Download the latest version (7.0.0)</b></a>
+  <a href="../../releases/latest"><b>⬇️ Download the latest version (7.0.1)</b></a>
 </p>
 
 ---
@@ -87,8 +87,8 @@ Get both files from the [Releases](../../releases/latest) page:
 
 | File | What it is |
 |---|---|
-| `RBX Cursor Studio Setup 7.0.0.exe` | Installer. Installs for your user (no admin needed), adds shortcuts, `.rbxcursor` file association and an uninstaller |
-| `RBX Cursor Studio Portable 7.0.0.exe` | Single exe. Download and run, no install |
+| `RBX Cursor Studio Setup 7.0.1.exe` | Installer. Installs for your user (no admin needed), adds shortcuts, `.rbxcursor` file association and an uninstaller |
+| `RBX Cursor Studio Portable 7.0.1.exe` | Single exe. Download and run, no install |
 
 Each release lists the SHA-256 checksum of every file (in the notes and `SHA256SUMS.txt`). Only download from this repository.
 

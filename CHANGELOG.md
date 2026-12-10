@@ -1,5 +1,19 @@
 # Değişiklikler / Changelog
 
+## 7.0.1
+
+### 🐛 Düzeltmeler
+- **Paket önizlemeleri:** Animasyonlu (.ani) paketlerin kartları ve üzerine gelince açılan önizleme boş görünüyordu; artık .ani imleçler kartta, önizlemede ve Animasyon sayfasında oynatılıyor.
+- **Paket kartları:** Kartlar eşit genişlikte, üstten hizalı bir ızgaraya dizildi; farklı yükseklikteki kartlar artık kaymıyor. Her kart paketteki tüm imleçleri gösteriyor (eskiden yalnızca ilkini).
+- **Uygulanmış paketi silme:** Uygulanmış ("Uygulandı") paketi kaldırırken "Dosya başka bir işlem tarafından kullanıldığından… (os error 32)" hatası çıkıyor, paketin boş klasörü listede kalıyordu. Artık paket sorunsuz siliniyor; uygulanmış paketin üzerine kaydetme ve içe aktarma da aynı şekilde düzeltildi.
+
+## 7.0.1 (English)
+
+### 🐛 Fixes
+- **Pack previews:** Cards and hover previews of animated (.ani) packs were blank; .ani cursors now play on the card, the hover preview and the Animation page.
+- **Pack cards:** Cards sit in an equal-width, top-aligned grid, so cards of different heights no longer stagger. Each card shows all of the pack's cursors instead of only the first.
+- **Removing the applied pack:** Removing the applied pack failed with "The process cannot access the file… (os error 32)" and left its empty folder in the list. The pack is now removed cleanly; overwriting or importing over the applied pack is fixed the same way.
+
 ## 7.0.0
 
 > 6.1.0'dan bu yana yapılan her şey. English below.
