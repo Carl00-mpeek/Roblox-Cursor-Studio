@@ -31,6 +31,8 @@ pub struct PackInfo {
     pub dir: PathBuf,
     /// tür → PNG yolu
     pub thumbs: BTreeMap<String, PathBuf>,
+    /// tür → .ani yolu (animasyonlu paketlerde önizleme bunlardan yapılır)
+    pub anis: BTreeMap<String, PathBuf>,
     pub animated: bool,
     pub favorite: bool,
     pub tags: Vec<String>,
@@ -149,6 +151,20 @@ pub fn list_packs() -> Vec<PackInfo> {
             info.animated = meta.truthy("animated");
             info.favorite = meta.truthy("favorite");
             info.tags = json::string_list(meta.get("tags"));
+            if let Some(Value::Object(anim)) = meta.get("anim") {
+                for kind in KINDS {
+                    let rel = anim.get(kind).and_then(|v| v.get("ani")).and_then(Value::as_str).unwrap_or("");
+                    let parts: Vec<&str> = rel.split(['/', '\\']).filter(|s| !s.is_empty()).collect();
+                    if parts.is_empty() {
+                        continue;
+                    }
+                    if let Ok(p) = resolve_inside(&dir, &parts) {
+                        if p.is_file() {
+                            info.anis.insert(kind.to_string(), p);
+                        }
+                    }
+                }
+            }
         }
         list.push(info);
     }

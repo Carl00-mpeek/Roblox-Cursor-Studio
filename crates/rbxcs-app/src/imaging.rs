@@ -148,6 +148,94 @@ pub fn decode_cur_or_ico(buf: &[u8]) -> Result<RgbaImage> {
     decode_dib(data)
 }
 
+#[cfg(test)]
+mod ani_tests {
+    /// Elle verilen bir .ani dosyasını çözer: `RBXCS_TEST_ANI=yol cargo test ani_file`.
+    #[test]
+    fn ani_file() {
+        let Some(p) = std::env::var_os("RBXCS_TEST_ANI") else { return };
+        let a = super::decode_ani(&std::fs::read(p).unwrap()).unwrap();
+        println!("frames={} steps={} first={}x{}", a.frames.len(), a.steps.len(), a.frames[0].w, a.frames[0].h);
+        assert!(!a.frames.is_empty() && !a.steps.is_empty());
+    }
+
+    #[test]
+    fn rejects_garbage() {
+        assert!(super::decode_ani(b"RIFF\x04\0\0\0ACON").is_err());
+        assert!(super::decode_ani(b"not an ani").is_err());
+    }
+}
+
+/// Çözülmüş .ani: kareler ve oynatma sırası (kare indeksi, süre ms).
+pub struct AniFrames {
+    pub frames: Vec<RgbaImage>,
+    pub steps: Vec<(usize, f64)>,
+}
+
+/// .ani (RIFF/ACON) dosyasını önizleme için çözer: her `icon` parçası bir .cur/.ico'dur.
+/// `seq ` varsa adımlar onun sırasıdır; `rate` adım başına süredir (yoksa `anih` varsayılanı).
+pub fn decode_ani(buf: &[u8]) -> Result<AniFrames> {
+    if !rbxcs_core::pack_format::is_valid_ani_structure(buf) {
+        return Err(Error::new("Geçersiz ya da bozuk ANI dosyası."));
+    }
+    let len = buf.len();
+    let (mut jif, mut rate, mut seq, mut icons) = (0u32, Vec::new(), Vec::new(), Vec::new());
+    let mut pos = 12usize;
+    while pos + 8 <= len {
+        let id = &buf[pos..pos + 4];
+        let size = u32le(buf, pos + 4) as usize;
+        let start = pos + 8;
+        if start + size > len {
+            break;
+        }
+        match id {
+            b"anih" if size >= 36 => jif = u32le(buf, start + 28),
+            b"rate" => rate.extend((0..size / 4).map(|i| u32le(buf, start + i * 4))),
+            b"seq " => seq.extend((0..size / 4).map(|i| u32le(buf, start + i * 4) as usize)),
+            b"LIST" if size >= 4 && &buf[start..start + 4] == b"fram" => {
+                let (mut sub, end) = (start + 4, start + size);
+                while sub + 8 <= end {
+                    let ss = u32le(buf, sub + 4) as usize;
+                    if sub + 8 + ss > end {
+                        break;
+                    }
+                    if &buf[sub..sub + 4] == b"icon" && icons.len() < 512 {
+                        icons.push(&buf[sub + 8..sub + 8 + ss]);
+                    }
+                    sub += 8 + ss + (ss % 2);
+                }
+            }
+            _ => {}
+        }
+        pos = start + size + (size % 2);
+    }
+    // Çözülemeyen kareler atlanır; indeksler kaymasın diye eşleme tutulur.
+    let mut frames = Vec::new();
+    let frame_of: Vec<Option<usize>> = icons
+        .iter()
+        .map(|d| {
+            decode_cur_or_ico(d).ok().map(|img| {
+                frames.push(img);
+                frames.len() - 1
+            })
+        })
+        .collect();
+    if frames.is_empty() {
+        return Err(Error::new("ANI içinde çözülebilen kare yok."));
+    }
+    let ms = |j: u32| (if j == 0 { 4 } else { j }) as f64 * 1000.0 / 60.0;
+    let order: Vec<usize> = if seq.is_empty() { (0..frame_of.len()).collect() } else { seq };
+    let mut steps: Vec<(usize, f64)> = order
+        .iter()
+        .enumerate()
+        .filter_map(|(k, &i)| frame_of.get(i).copied().flatten().map(|f| (f, ms(rate.get(k).copied().unwrap_or(jif)))))
+        .collect();
+    if steps.is_empty() {
+        steps = (0..frames.len()).map(|f| (f, ms(jif))).collect();
+    }
+    Ok(AniFrames { frames, steps })
+}
+
 fn decode_dib(d: &[u8]) -> Result<RgbaImage> {
     let header_size = u32le(d, 0) as i32 as i64;
     let width = u32le(d, 4) as i32 as i64;

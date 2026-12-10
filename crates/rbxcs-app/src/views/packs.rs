@@ -228,17 +228,40 @@ impl App {
                 ui.label(theme::muted(if animated_tab { t("no_anim_packs") } else { t("no_packs") }, 13.0));
                 return;
             }
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = vec2(14.0, 14.0);
-                for p in &items {
-                    ui.allocate_ui(vec2(260.0, 0.0), |ui| {
-                        ui.set_width(260.0);
-                        self.pack_card(ui, p);
-                    });
-                }
-            });
+            // Sabit sütunlu, üste hizalı ızgara: farklı yükseklikteki kartlar kaymasın.
+            const GAP: f32 = 14.0;
+            const MIN_W: f32 = 240.0;
+            let avail = ui.available_width();
+            let cols = (((avail + GAP) / (MIN_W + GAP)).floor() as usize).max(1);
+            let card_w = ((avail - GAP * (cols - 1) as f32) / cols as f32).floor();
+            ui.spacing_mut().item_spacing.y = GAP;
+            for row in items.chunks(cols) {
+                ui.with_layout(egui::Layout::left_to_right(egui::Align::Min), |ui| {
+                    ui.spacing_mut().item_spacing.x = GAP;
+                    for p in row {
+                        ui.allocate_ui_with_layout(vec2(card_w, 0.0), egui::Layout::top_down(egui::Align::Min), |ui| {
+                            ui.set_width(card_w);
+                            self.pack_card(ui, p);
+                        });
+                    }
+                });
+            }
             ui.add_space(16.0);
         });
+    }
+
+    /// Bir imleç türünün önizleme dokusu: animasyonlu pakette .ani (oynatılır), yoksa PNG.
+    fn kind_preview(&mut self, ctx: &egui::Context, p: &PackInfo, kind: &str) -> Option<(egui::TextureId, Vec2)> {
+        if let Some(f) = p.anis.get(kind) {
+            if let Some(t) = self.tex.ani(ctx, f, 128) {
+                return Some(t);
+            }
+        }
+        p.thumbs.get(kind).and_then(|f| self.tex.file(ctx, f, 128, true))
+    }
+
+    fn pack_kinds(p: &PackInfo) -> Vec<&'static str> {
+        detector::KINDS.iter().copied().filter(|k| p.anis.contains_key(*k) || p.thumbs.contains_key(*k)).collect()
     }
 
     fn pack_thumb_hover(&mut self, ui: &mut Ui, p: &PackInfo) {
@@ -247,7 +270,7 @@ impl App {
                 ui.vertical(|ui| {
                     let (r, _) = ui.allocate_exact_size(Vec2::splat(72.0), Sense::hover());
                     k::checker(ui.painter(), r, 6.0, 8);
-                    if let Some((tex, size)) = p.thumbs.get(*kind).and_then(|f| self.tex.file(ui.ctx(), f, 128, true)) {
+                    if let Some((tex, size)) = self.kind_preview(ui.ctx(), p, kind) {
                         k::paint_fit(ui.painter(), tex, size, r, Vec2::splat(64.0));
                     }
                     ui.label(theme::muted(cursor_name(kind), 11.0));
@@ -265,9 +288,19 @@ impl App {
             ui.set_width(ui.available_width());
             let (thumb, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 110.0), Sense::hover());
             ui.painter().rect_filled(thumb, 12, argb(0x40, 0, 0, 0));
-            let first = detector::KINDS.iter().find_map(|k| p.thumbs.get(*k));
-            if let Some((tex, size)) = first.and_then(|f| self.tex.file(ui.ctx(), f, 128, true)) {
-                k::paint_fit(ui.painter(), tex, size, thumb, Vec2::splat(80.0));
+            // Paketteki tüm imleçler yan yana (en fazla 4); .ani olanlar oynatılır.
+            let kinds = Self::pack_kinds(p);
+            if kinds.is_empty() {
+                app::paint_center_text(ui, thumb, "—", 22.0, theme::MUTED);
+            } else {
+                let slot_w = thumb.width() / kinds.len() as f32;
+                let icon = (slot_w - 16.0).clamp(28.0, 64.0);
+                for (i, kind) in kinds.iter().enumerate() {
+                    let slot = egui::Rect::from_min_size(thumb.left_top() + vec2(slot_w * i as f32, 0.0), vec2(slot_w, thumb.height()));
+                    if let Some((tex, size)) = self.kind_preview(ui.ctx(), p, kind) {
+                        k::paint_fit(ui.painter(), tex, size, slot, Vec2::splat(icon));
+                    }
+                }
             }
             if p.animated {
                 let r = k::paint_icon_chip(ui, thumb.left_top() + vec2(8.0, 8.0), Align2::LEFT_TOP, "film", theme::accent(), 13.0);
@@ -276,7 +309,7 @@ impl App {
                         .show(|ui| ui.label(t("pack_anim_badge")));
                 }
             }
-            if !p.thumbs.is_empty() {
+            if !p.thumbs.is_empty() || !p.anis.is_empty() {
                 resp.on_hover_ui(|ui| self.pack_thumb_hover(ui, p));
             }
             ui.add_space(10.0);

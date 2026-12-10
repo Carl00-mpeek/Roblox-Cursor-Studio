@@ -229,7 +229,9 @@ impl App {
             let p = ui.painter();
             p.rect_filled(stage, theme::R_INNER, if has { theme::accent_faint() } else { argb(0x40, 0, 0, 0) });
             p.rect_stroke(stage, theme::R_INNER, Stroke::new(1.0, theme::LINE), StrokeKind::Inside);
-            match img.as_ref().and_then(|f| self.tex.file(ui.ctx(), f, 256, true)) {
+            // Atanmış .ani varsa o oynatılır; yoksa Roblox'taki mevcut PNG gösterilir.
+            let ani_tex = if has { self.tex.ani(ui.ctx(), Path::new(&ani), 256) } else { None };
+            match ani_tex.or_else(|| img.as_ref().and_then(|f| self.tex.file(ui.ctx(), f, 256, true))) {
                 Some((tex, size)) => k::paint_fit(ui.painter(), tex, size, stage, Vec2::splat(80.0)),
                 None => app::paint_center_text(ui, stage, "—", 22.0, theme::MUTED),
             }
